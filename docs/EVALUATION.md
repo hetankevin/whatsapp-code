@@ -106,7 +106,7 @@ Run one batch at a time: the gateway serializes requests through one WhatsApp ch
 
 ## Decision
 
-**Usable for ordinary Claude Code coding sessions, on Meta AI's CLIPPY backend and within its daily quota.** Claude Code stays native throughout: it runs every tool under its own permissions and owns the transcript, compaction, and resume. Coding results below are end-to-end passes judged by the independent scorer (revision 10; earlier results were rescored with no outcome change except as noted), on CLIPPY replies only; the queue and cancellation checks are scored by their own tokens.
+**Usable for ordinary Claude Code coding sessions, on Meta AI's CLIPPY backend and within its daily quota.** Claude Code stays native throughout: it runs every tool under its own permissions and owns the transcript, compaction, and resume. Coding results below are end-to-end passes judged by the independent scorer (revision 11; earlier results were rescored with no outcome change except as noted). The current revision is Z12 (main), on CLIPPY replies only; the queue and cancellation checks are scored by their own tokens.
 
 | Evidence (CLIPPY) | Result |
 |---|---|
