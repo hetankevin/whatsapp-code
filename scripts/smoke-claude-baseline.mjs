@@ -37,8 +37,9 @@ const server = createGateway({token: 'test-key', backend: {ready: true, status: 
   }
   results.push(request.prompt);
   if (rounds === 3) return parseReply(reply([{type: 'tool_use', name: 'Bash', input: {command: filtered}}]), request, {matchedTurn: true});
-  // A final answer after the filtered pass: on the last attempt the gateway
-  // runs the file unfiltered instead. After that run, the answer stands.
+  // A final answer after the filtered pass: the gateway keeps it and runs the
+  // file unfiltered itself; that run fails only where it failed before the
+  // edit, so the gateway ends the session without asking the model again.
   return parseReply(reply([{type: 'text', text: 'Done.'}]), request, {matchedTurn: true, finalAttempt: true});
 }}});
 server.listen(0, '127.0.0.1');
@@ -59,11 +60,10 @@ try {
   // Round 3 saw the run made before the edit: the target and the environment test failed.
   assert.match(results[0], /before your first edit to record which tests already fail/);
   assert.match(results[0], /not ok 1 - target/);
-  // The last request saw the unfiltered run after the edit, judged against it.
-  assert.match(results.at(-1), /1 of these 1 failing tests failed then too; none is new/);
-  assert.equal(rounds, 5);
-  assert.ok(stdout.includes('Done.'));
-  console.log('PASS: Claude Code ran the unfiltered tests before the first edit and after the filtered pass; only the old failure remained.');
+  // No fifth model round: the gateway judged its own unfiltered run locally.
+  assert.equal(rounds, 4);
+  assert.match(stdout, /the 1 failing test failed before this task's first edit too, so this change broke none of them/);
+  console.log('PASS: Claude Code ran the unfiltered tests before the first edit and after the filtered pass; the gateway ended the session on the old failure alone.');
 } finally {
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));

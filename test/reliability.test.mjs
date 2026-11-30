@@ -1718,10 +1718,13 @@ test('a filtered named test runs unfiltered once before the first edit', () => {
 test('after a filtered pass, the unfiltered run is judged against the run before the edit', () => {
   const before = [bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(5, ['app arrays of middleware', 'app env neighbour']), true)];
   const passed = [...before, ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false)];
+  // Z13: the final answer stands and the gateway runs the files unfiltered itself; no repair, no extra turn.
   const asked = filteredTask(passed);
-  assert.throws(() => parseReply('Done.', asked, {matchedTurn: true}), /only the tests matching --grep ran/);
-  const [rerun] = parseReply('Done.', asked, {matchedTurn: true, finalAttempt: true}).content;
-  assert.deepEqual([rerun.name, rerun.input.command], ['Bash', UNFILTERED]);
+  for (const finalAttempt of [false, true]) {
+    const [answer, widen, ...rest] = parseReply('Done.', asked, {matchedTurn: true, finalAttempt}).content;
+    assert.deepEqual([answer.text, widen.name, widen.input.command, rest.length], ['Done.', 'Bash', UNFILTERED, 0]);
+    assert.match(widen.id, /^toolu_widen_/);
+  }
   // Only the failure that predates the edit: finished, and the view says so.
   const old = filteredTask([...passed, bashCall('t2', UNFILTERED), bashResult('t2', mochaOut(6, ['app env neighbour']), true)]);
   assert.equal(parseReply('Done.', old, {matchedTurn: true}).content[0].text, 'Done.');
@@ -1730,6 +1733,31 @@ test('after a filtered pass, the unfiltered run is judged against the run before
   const broke = filteredTask([...passed, bashCall('t3', UNFILTERED), bashResult('t3', mochaOut(5, ['app env neighbour', 'app should reject missing functions']), true)]);
   assert.throws(() => parseReply('Done.', broke, {matchedTurn: true}), /latest command failed/);
   assert.match(broke.prompt, /new since then: app should reject missing functions:/);
+});
+
+// Z13: the gateway's own unfiltered run ends the session without another Meta AI turn when it shows
+// nothing new (pre-registration 8: the extra turn is where sessions chased failures that predate the
+// edit); only a new failure goes back to Meta AI.
+test('the gateway judges its own unfiltered run and ends the session unless something is new', () => {
+  const widened = (baseline, output, failed) => filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', baseline, true),
+    ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false),
+    {role: 'assistant', content: [{type: 'text', text: 'Done.'}, {type: 'tool_use', name: 'Bash', id: 'toolu_widen_1', input: {command: UNFILTERED}}]},
+    bashResult('toolu_widen_1', output, failed)]);
+  const text = request => request.localResult?.content?.[0]?.text;
+  // Passing: done.
+  assert.match(text(widened(mochaOut(5, ['app arrays of middleware']), mochaOut(7, []), false)), /also passed without the name filter/);
+  // Only failures from before the first edit: done, and said so.
+  assert.match(text(widened(mochaOut(5, ['app arrays of middleware', 'app env neighbour']), mochaOut(6, ['app env neighbour']), true)),
+    /1 failing test.*failed before this task's first edit too/);
+  // A cut output with no more failures than before: done, with the counts.
+  assert.match(text(widened(cut(mochaOut(132, twelve)), cut(mochaOut(133, twelve.slice(1))), true)), /11 failing \(12 before this task's first edit\).*cannot be matched one by one/s);
+  // A new failure: back to Meta AI, which sees it named.
+  const broke = widened(mochaOut(5, ['app arrays of middleware']), mochaOut(5, ['app should reject missing functions']), true);
+  assert.equal(broke.localResult, undefined);
+  assert.match(broke.prompt, /new since then: app should reject missing functions:/);
+  assert.throws(() => parseReply('Done.', broke, {matchedTurn: true}), /latest command failed/);
+  // More failures than before in a cut output: back to Meta AI too.
+  assert.equal(widened(cut(mochaOut(132, twelve)), cut(mochaOut(130, [...twelve, 'x new one'])), true).localResult, undefined);
 });
 
 test('without a run before the edit, a filtered pass is accepted as before', () => {

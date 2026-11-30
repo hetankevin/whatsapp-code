@@ -816,7 +816,7 @@ function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined
   }
   if (filteredPass && !unfilteredPass) {
     return {message: `That test run passed, but only the tests matching ${filteredPass.filter} ran. Run the same test files without the filter (${filteredPass.unfiltered}) to check that the change broke none of their other tests; failures that also happened before your first edit will be marked as such. Then give your final answer.`,
-      rerun: {command: filteredPass.unfiltered, description: 'Run the test files without the name filter'}};
+      rerun: {command: filteredPass.unfiltered, description: 'Run the test files without the name filter'}, widen: true};
   }
   // Opt-in (WA_REVIEW_AFTER_PASS=1): passing tests can still miss what the task
   // asks for. On the first pass after edits, ask once for a requirements check.
@@ -1195,7 +1195,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   if (choice.type === 'auto' && !editFiles) {
     const verificationMessages = taskIndex < 0 ? [] : transcript.slice(taskIndex)
       .filter(message => message.role !== 'system');
-    const localResult = retryEmptyGrep(transcript, validators.get('Grep'), model) ??
+    const localResult = widenedVerdict(taskMessages, baselines, model) ?? retryEmptyGrep(transcript, validators.get('Grep'), model) ??
       verifyDiscoveredEdits(verificationMessages, validators, model, editOptions.command) ??
       (editOptions.command && readFailedTestFrames(verificationMessages, validators.get('Read'), model,
         choice.disable_parallel_tool_use, editOptions));
@@ -1615,17 +1615,49 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   // One reminder only. A second text reply is accepted as the final answer,
   // except that untested edits after a failing test run that same test.
   const unfinished = typeof request.unfinished === 'object' ? request.unfinished.message : request.unfinished;
-  if (unfinished && calls.length === 0 && !finalAttempt) throw repairableError(unfinished);
+  // After a filtered pass the gateway runs the files unfiltered itself (rerunInsteadOfClaim) rather than asking.
+  if (unfinished && calls.length === 0 && !finalAttempt && !request.unfinished?.widen) throw repairableError(unfinished);
 }
 
 // A final claim about untested edits becomes the native run of the test
 // that last failed in this task. Claude Code applies its Bash permissions.
-function rerunInsteadOfClaim(request, calls, finalAttempt, usage) {
+function rerunInsteadOfClaim(request, calls, finalAttempt, usage, answer = []) {
   const rerun = typeof request.unfinished === 'object' ? request.unfinished.rerun : undefined;
-  if (!rerun || calls.length || !finalAttempt) return;
+  const widen = Boolean(request.unfinished?.widen);
+  if (!rerun || calls.length || !(finalAttempt || widen)) return;
   const input = {command: rerun.command, ...(typeof rerun.description === 'string' ? {description: rerun.description} : {})};
   if (!request.validators.get('Bash')?.(input)) return;
-  return assistantMessage(request.model, [{type: 'tool_use', id: 'toolu_rerun_' + randomBytes(12).toString('hex'), name: 'Bash', input}], usage);
+  // Z13: keep the answer and run the files unfiltered after it; widenedVerdict() judges the result.
+  return assistantMessage(request.model, [...(widen ? answer : []),
+    {type: 'tool_use', id: (widen ? 'toolu_widen_' : 'toolu_rerun_') + randomBytes(12).toString('hex'), name: 'Bash', input}], usage);
+}
+
+// The gateway's own unfiltered run after a filtered pass (toolu_widen_). Passing, or failing only where
+// the run before the first edit failed too (complete comparison), or a cut output with no more failures
+// than then: end the session with that note, without another Meta AI turn (pre-registration 8: the extra
+// turn is where sessions chased failures that predate the edit). Anything else goes back to Meta AI.
+function widenedVerdict(messages, baselines, model) {
+  const last = messages.at(-1), previous = messages.at(-2);
+  if (last?.role !== 'user' || !Array.isArray(last.content) || previous?.role !== 'assistant' || !Array.isArray(previous.content)) return;
+  const call = previous.content.find(block => block.type === 'tool_use' && block.id?.startsWith('toolu_widen_'));
+  const result = call && last.content.find(block => block.type === 'tool_result' && block.tool_use_id === call.id);
+  if (!result) return;
+  const command = call.input?.command;
+  const say = text => assistantMessage(model, [{type: 'text', text}]);
+  if (!result.is_error) return say(`The same test files also passed without the name filter (${command}).`);
+  const now = failureReport(result.content), then = baselines.get(command);
+  if (!then || now.failing === null || then.failing === null) return;
+  if (now.complete && then.complete) {
+    if (now.titles.length && now.titles.every(title => then.titles.includes(title))) {
+      return say(`The same test files ran without the name filter (${command}): the ${now.titles.length} failing test${now.titles.length === 1 ? '' : 's'} ` +
+        `failed before this task's first edit too, so this change broke none of them.`);
+    }
+    return;
+  }
+  if (now.failing <= then.failing) {
+    return say(`The same test files ran without the name filter (${command}): ${now.failing} failing (${then.failing} before this task's first edit). ` +
+      'Claude Code shortened the output, so the failing tests cannot be matched one by one.');
+  }
 }
 
 // A replacement identical to the current source: the intended code is
@@ -1846,7 +1878,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
     }
     if (matchedTurn && !request.editFiles && ['auto', 'none'].includes(request.choice.type) && !startsWithJson && !hasProtocolMarkers) {
       checkVerificationReply(request, [], finalAttempt, trimmed);
-      return rerunInsteadOfClaim(request, [], finalAttempt, usage) ??
+      return rerunInsteadOfClaim(request, [], finalAttempt, usage, [{type: 'text', text: original}]) ??
         assistantMessage(request.model, [{type: 'text', text: original}], usage);
     }
     throw repairableError('Meta AI did not return complete protocol JSON or a code frame.');
@@ -2042,7 +2074,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   if (request.choice.type === 'tool' && calls.some(b => b.name !== request.choice.name)) throw repairableError('Meta AI selected the wrong required tool.');
   if (request.choice.disable_parallel_tool_use && calls.length > 1) throw repairableError('Meta AI requested parallel tools when disabled.');
   checkVerificationReply(request, calls, finalAttempt, blocks.filter(b => b.type === 'text').map(b => b.text).join('\n\n'));
-  return rerunInsteadOfClaim(request, calls, finalAttempt, usage) ?? assistantMessage(request.model, blocks, usage);
+  return rerunInsteadOfClaim(request, calls, finalAttempt, usage, blocks) ?? assistantMessage(request.model, blocks, usage);
 }
 
 export function streamMessage(message, send) {
