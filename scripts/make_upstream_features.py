@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 COMMITS = ['13ef1c72', 'c693be52', '673a58bc', '3f2b9087']
@@ -65,11 +66,14 @@ def preservation(full):
     (old mock-fs throws "Unsupported Node version" at require), every other test file listed explicitly.
     Returns (command, excluded files)."""
     whole = MOCHA + ['--recursive', 'tests/lib']
-    runs = lambda cmd: subprocess.run(cmd, cwd=full, capture_output=True, text=True)
+    # Run in a throwaway clone: the suite writes files (.cache, tmp), and the runner fingerprints fixtures.
+    scratch = Path(tempfile.mkdtemp(prefix='wa-preserve-')) / 'full'
+    subprocess.run(['cp', '-cR', str(full), str(scratch)], check=True)
+    runs = lambda cmd: subprocess.run(cmd, cwd=scratch, capture_output=True, text=True)
     out = runs(whole)
     if re.search(r'^\s*\d+ passing', out.stdout + out.stderr, re.M):
         return whole, []
-    files = sorted(str(p.relative_to(full)) for p in (full / 'tests/lib').rglob('*.js'))
+    files = sorted(str(p.relative_to(scratch)) for p in (scratch / 'tests/lib').rglob('*.js'))
     excluded = []
     for _ in range(20):
         out = runs(MOCHA + files)
