@@ -146,7 +146,8 @@ export class WhatsApp {
         error.generationFailure = true;
         throw error;
       }
-      reply = parseReply(text, p.request, {matchedTurn: true, finalAttempt: p.repairCount >= 1});
+      reply = parseReply(text, p.request, {matchedTurn: true, finalAttempt: p.repairCount >= 1,
+        botTools: botMeta(e.message)?.infra?.toolsUsed ?? []});
     }
     catch (err) { p.lastError = err; }
     this.logReply(p, text, e.edit, reply, p.lastError, e.message);
