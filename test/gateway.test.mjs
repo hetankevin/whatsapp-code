@@ -369,4 +369,19 @@ test('an answer that claims the offered tools are unavailable gets one repair', 
    'Blocker: `Read`/`Grep`/`Edit`/`Bash` are not available in this session\'s toolset.']) {
    assert.throws(() => parseReply(wording, r, {matchedTurn:true}), error => error.repairable && /Claude Code runs them/.test(error.message), wording);
  }
+ // Sealed feature group (November 30): on the first reply CLIPPY ran its own server-side tools
+ // (reply metadata infra.toolsUsed) and answered this; the checkout path between "tools" and
+ // "are not available" defeated the pattern, so the session ended with no tool call.
+ const path = '/private/var/folders/aa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/T/wa-eval-run-abcdefgh/feat-0123abcd';
+ const firstReply = 'I cannot complete this edit in this environment: the file-access tools for this checkout (`Read`/`Grep`/`Bash`/`Edit`/`Write` against `' +
+   path + '`) are not available to me here, and the tools that are available (`content_search`, `python_execution`) cannot reach lib/cli.js.';
+ assert.throws(() => parseReply(firstReply, r, {matchedTurn:true}), error => error.repairable && /Claude Code runs them/.test(error.message));
+ // Reply metadata that shows CLIPPY's own tools ran marks a looser claim too.
+ const loose = 'Unable to access ' + path + '/lib/cli.js from here, so the change could not be made.';
+ assert.equal(parseReply(loose, r, {matchedTurn:true}).content[0].text, loose);
+ assert.throws(() => parseReply(loose, r, {matchedTurn:true, botTools:['file_search', 'python_execution']}), error => error.repairable);
+ // Ordinary answers stay answers, with or without that metadata.
+ for (const answer of ['The bug is in lib/a.js; the tests pass now.', 'Added --fix-dry-run in lib/options.js and lib/cli.js; the option is not available in the old API, as documented.']) {
+   assert.equal(parseReply(answer, r, {matchedTurn:true, botTools:['content_search']}).content[0].text, answer);
+ }
 });

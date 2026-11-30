@@ -255,6 +255,22 @@ const lineEditInputSchema = {
 const announcedStep = /^(?:(?:Now,? |Next,? )?(?:let me (?!know\b)|I'll now |I will now |now I'll )|(?:Fixing|Applying|Editing|Updating|Patching|Implementing|Modifying|Changing|Adding|Removing|Rewriting|Running|Reading|Inspecting|Searching|Testing)\b)/i;
 const toolsUnavailableClaim = /not available to (?:this|the) agent|(?:do not|don't|cannot|can't) (?:have )?access (?:to )?(?:the )?(?:tools?|files?|repository|file ?system|checkout)|tools? (?:are|is|were) (?:not available|unavailable)|(?:tools?|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60)[^.\n]{0,80}?\b(?:are|is|were) (?:not available|unavailable|not accessible)|tools? (?:no longer|do not|don't|cannot|can't) (?:reach|access|see)\b/i;
 
+// The same claim with a long checkout path between its parts (sealed feature group, November 30:
+// on the first reply CLIPPY ran its own server-side tools, then wrote that the file-access tools
+// for the checkout "(`Read`/`Grep`/... against `<path>`) are not available to me here"). A
+// claim of inability that names the tools, or comes after CLIPPY's own tools ran (reply metadata
+// infra.toolsUsed), is one too.
+const inability = /\b(?:not available|unavailable|not accessible|(?:cannot|can't|unable to) (?:access|reach|read|open|run|complete))\b/i;
+const namesTools = /\b(?:file[- ]access|file|checkout)? ?tools?\b|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60/i;
+// The object must be the checkout itself: a quoted runtime error such as "Cannot read property" is not a claim.
+const accessClaim = /(?:cannot|can't|unable to) (?:access|reach|read|open) (?:the |this |any |your )?(?:files?|checkout|repository|repo|project|workspace|tools?|\x60?\/)|not (?:available|accessible) (?:to me|here|from here)/i;
+function claimsToolsUnavailable(text, botTools) {
+  if (toolsUnavailableClaim.test(text)) return true;
+  if (!inability.test(text)) return false;
+  return /not available to me|in this environment/i.test(text) && namesTools.test(text) ||
+    Array.isArray(botTools) && botTools.length > 0 && accessClaim.test(text);
+}
+
 function repairableError(message) {
   const error = new GatewayError(message, 502);
   error.repairable = true;
@@ -1654,7 +1670,7 @@ function parseSearchReplace(text, request, finalAttempt) {
   return {content};
 }
 
-export function parseReply(raw, request, {matchedTurn = false, finalAttempt = false} = {}) {
+export function parseReply(raw, request, {matchedTurn = false, finalAttempt = false, botTools = []} = {}) {
   // The frame template reads EDIT READ_ID START END_LINE. A reply that keeps
   // the READ_ID label before the real id and range means the same frame.
   const original = raw.trim().replace(/^([ \t]*EDIT)[ \t]+READ_ID[ \t]*[:=]?[ \t]+(?=\S+[ \t]+\d+[ \t]+\d+[ \t]*$)/gm, '$1 ');
@@ -1734,7 +1750,7 @@ export function parseReply(raw, request, {matchedTurn = false, finalAttempt = fa
     // Meta AI's agent backend sometimes tries to run the listed tools itself,
     // fails, and answers that they are unavailable. Claude Code runs them.
     if (matchedTurn && !finalAttempt && request.choice.type === 'auto' && request.validators?.size &&
-        toolsUnavailableClaim.test(trimmed)) {
+        claimsToolsUnavailable(trimmed, botTools)) {
       throw repairableError('The listed tools are available: Claude Code runs them when you request them. Reply with the next tool call as JSON (or an EDIT frame), not with an answer that tools are unavailable.');
     }
     if (matchedTurn && !request.editFiles && ['auto', 'none'].includes(request.choice.type) && !startsWithJson && !hasProtocolMarkers) {
