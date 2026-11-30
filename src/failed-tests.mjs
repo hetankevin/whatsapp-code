@@ -64,19 +64,48 @@ export function nameFilter(command) {
   const pytest = words[0] === 'pytest' || (/^python3?$/.test(words[0] ?? '') && words[1] === '-m' && words[2] === 'pytest');
   const filters = new Set(['--grep', '--fgrep', '--test-name-pattern', ...(mocha ? ['-g', '-f'] : []), ...(pytest ? ['-k'] : [])]);
   const kept = [];
+  const patterns = [];
   let filter;
+  let invert = false;
   for (let i = 0; i < words.length; i++) {
     const [name] = words[i].split('=');
     if (filters.has(name) && (words[i].includes('=') || i + 1 < words.length)) {
       filter ??= name;
-      if (!words[i].includes('=')) i++;
-    } else if (!(mocha && ['--invert', '-i'].includes(words[i]))) {
+      patterns.push({name, value: unquote(words[i].includes('=') ? words[i].slice(name.length + 1) : words[++i])});
+    } else if (mocha && ['--invert', '-i'].includes(words[i])) {
+      invert = true;
+    } else {
       kept.push(words[i]);
     }
   }
   if (!filter) return null;
   if (kept.at(-1) === '--') kept.pop();
-  return {filter, unfiltered: kept.join(' ')};
+  return {filter, unfiltered: kept.join(' '), selects: titleSelector(patterns, invert)};
+}
+
+function unquote(word) {
+  if (/^'.*'$/s.test(word)) return word.slice(1, -1);
+  if (/^".*"$/s.test(word)) return word.slice(1, -1).replace(/\\(["\\$`])/g, '$1');
+  return word.replace(/\\(.)/g, '$1');
+}
+
+// Whether a failing test title (as printed, maybe with a trailing colon) is one the filter runs:
+// mocha matches --grep as a regex and --fgrep as text against the full title, --invert negates;
+// node matches any --test-name-pattern regex. pytest -k is an expression language: unknown (null).
+function titleSelector(patterns, invert) {
+  if (!patterns.length || patterns.some(pattern => pattern.name === '-k')) return null;
+  let tests;
+  try {
+    tests = patterns.map(({name, value}) => ['--fgrep', '-f'].includes(name)
+      ? title => title.includes(value)
+      : (regex => title => regex.test(title))(new RegExp(value)));
+  } catch {
+    return null;
+  }
+  return title => {
+    const plain = String(title).replace(/:$/, '');
+    return tests.some(test => test(plain)) !== invert;
+  };
 }
 
 // Names of the failing tests in a test run's output, as the scorer reads them:

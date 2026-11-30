@@ -1718,10 +1718,8 @@ test('a filtered named test runs unfiltered once before the first edit', () => {
 test('after a filtered pass, the unfiltered run is judged against the run before the edit', () => {
   const before = [bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(5, ['app arrays of middleware', 'app env neighbour']), true)];
   const passed = [...before, ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false)];
-  const asked = filteredTask(passed);
-  assert.throws(() => parseReply('Done.', asked, {matchedTurn: true}), /only the tests matching --grep ran/);
-  const [rerun] = parseReply('Done.', asked, {matchedTurn: true, finalAttempt: true}).content;
-  assert.deepEqual([rerun.name, rerun.input.command], ['Bash', UNFILTERED]);
+  // Z11: a failure besides the target tests before the edit, so no rerun is requested.
+  assert.equal(parseReply('Done.', filteredTask(passed), {matchedTurn: true}).content[0].text, 'Done.');
   // Only the failure that predates the edit: finished, and the view says so.
   const old = filteredTask([...passed, bashCall('t2', UNFILTERED), bashResult('t2', mochaOut(6, ['app env neighbour']), true)]);
   assert.equal(parseReply('Done.', old, {matchedTurn: true}).content[0].text, 'Done.');
@@ -1775,11 +1773,47 @@ test('after a native compaction the gateway records no new baseline', () => {
   assert.equal(parseReply('Done.', ran, {matchedTurn: true}).content[0].text, 'Done.');
 });
 
+// Z11 (pre-registration 8): an unfiltered rerun helped when the named files had
+// no failures besides the target tests before the edit (Express 23, the router
+// trap) and hurt when they did (ESLint 10; FEAT 13ef1c72, where the session then
+// edited a supplied test file). Ask for it only after a clean, complete baseline.
+test('the unfiltered rerun is requested only when the run before the edit failed nothing but target tests', () => {
+  const pass = [...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false)];
+  // Clean: the only failure before the edit is a target test.
+  const clean = filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(5, ['app use arrays of middleware']), true), ...pass]);
+  assert.throws(() => parseReply('Done.', clean, {matchedTurn: true}), /only the tests matching --grep ran/);
+  // A non-target failure before the edit: the filtered pass stands, as on Z7.
+  const dirty = filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(5, ['app use arrays of middleware', 'app env neighbour']), true), ...pass]);
+  assert.equal(parseReply('Done.', dirty, {matchedTurn: true}).content[0].text, 'Done.');
+  // A cut baseline cannot show that it is clean.
+  const cutBase = filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', cut(mochaOut(132, twelve.map(t => t + ' arrays of middleware'))), true), ...pass]);
+  assert.equal(parseReply('Done.', cutBase, {matchedTurn: true}).content[0].text, 'Done.');
+  // An inverted filter (the feature tasks exclude titles that fail on the reference): an excluded
+  // title failing before the edit is not a target test, so the gate stays shut.
+  const inverted = "node_modules/.bin/_mocha --reporter dot tests/lib/cli.js --grep 'cli env case.1|cli env case.2' --invert";
+  const invertedTask = (titles) => filteredTask([bashCall('toolu_base_1', 'node_modules/.bin/_mocha --reporter dot tests/lib/cli.js'),
+    bashResult('toolu_base_1', mochaOut(57, titles), true), ...editDone, bashCall('t1', inverted), bashResult('t1', mochaOut(59, []), false)],
+    'Add the option.\n\nEdit, and then run exactly: ' + inverted + '\n');
+  assert.equal(parseReply('Done.', invertedTask(['cli parser options work', 'cli env case 1']), {matchedTurn: true}).content[0].text, 'Done.');
+  assert.throws(() => parseReply('Done.', invertedTask(['cli parser options work']), {matchedTurn: true}), /only the tests matching --grep ran/);
+});
+
+test('name filters say which titles they select', () => {
+  assert.equal(nameFilter("node_modules/.bin/_mocha t.js --grep 'arrays? of middleware'").selects('app use arrays of middleware:'), true);
+  assert.equal(nameFilter("node_modules/.bin/_mocha t.js --grep 'arrays? of middleware'").selects('app env neighbour'), false);
+  assert.equal(nameFilter("node_modules/.bin/_mocha t.js --grep 'a.b|c d' --invert").selects('c d e'), false);
+  assert.equal(nameFilter("node_modules/.bin/_mocha t.js --grep 'a.b|c d' --invert").selects('other'), true);
+  assert.equal(nameFilter('mocha t.js --fgrep "a(b"').selects('x a(b y'), true);
+  assert.equal(nameFilter('node --test --test-name-pattern accepts router.test.mjs').selects('use accepts arrays of middleware'), true);
+  assert.equal(nameFilter("pytest -k 'a and not b'").selects, null);
+});
+
 test('failing test names are read from mocha, node TAP and pytest output', () => {
   assert.deepEqual(failureTitles(mochaOut(2, ['a b', 'c'])), ['a b:', 'c:']);
   assert.deepEqual(failureTitles('TAP version 13\nnot ok 1 - adds\nok 2 - b\n# pass 1\n# fail 1\n'), ['adds']);
   assert.deepEqual(failureTitles('FAILED tests/a.py::test_b - assert 1 == 2\n==== 1 failed, 2 passed in 0.12s ===='), ['tests/a.py::test_b']);
-  assert.deepEqual(nameFilter("node_modules/.bin/_mocha t.js --grep 'a|b' --invert"), {filter: '--grep', unfiltered: 'node_modules/.bin/_mocha t.js'});
+  const {filter, unfiltered} = nameFilter("node_modules/.bin/_mocha t.js --grep 'a|b' --invert");
+  assert.deepEqual({filter, unfiltered}, {filter: '--grep', unfiltered: 'node_modules/.bin/_mocha t.js'});
   // Whether every failure the runner counted is named.
   assert.deepEqual(failureReport(mochaOut(2, ['a b', 'c'])), {titles: ['a b:', 'c:'], failing: 2, complete: true});
   assert.deepEqual([failureReport(cut(mochaOut(132, twelve))).failing, failureReport(cut(mochaOut(132, twelve))).complete], [12, false]);

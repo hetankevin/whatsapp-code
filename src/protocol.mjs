@@ -763,10 +763,12 @@ function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined
         const test = testCommand(call);
         if (test && edited) {
           const filter = nameFilter(test);
-          if (filter && !last.failed && baselines.has(filter.unfiltered)) filteredPass = filter;
-          else if (filteredPass && test === filteredPass.unfiltered) {
-            // The filtered tests passed since the latest edit; failures that
-            // all failed before the first edit too are not this change's.
+          // Ask for the unfiltered files only when the run before the first edit was complete and failed
+          // nothing but tests the filter selects: then any other failure is new. With failures that
+          // predate the edit, the rerun led sessions to chase them (pre-registration 8, Z10).
+          if (filter && !last.failed && cleanBaseline(baselines.get(filter.unfiltered), filter)) filteredPass = filter;
+          else if (!filter && baselines.has(test)) {
+            // Failures that all failed before the first edit too are not this change's.
             // Only a complete comparison can show that: a cut output may hide a new failure.
             const now = failureReport(block.content), then = baselines.get(test);
             if (last.failed && now.complete && then.complete && now.titles.length &&
@@ -815,6 +817,10 @@ function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined
 // form has not run yet, that run, to add before the first edit. Some suites
 // already fail in a given environment; a session that chases those failures
 // breaks working code (Z6 on ESLint 10), so later failures are told apart.
+function cleanBaseline(report, filter) {
+  return Boolean(report?.complete && filter.selects && report.titles.every(title => filter.selects(title)));
+}
+
 // Claude Code starts the transcript after a native compaction with this text.
 const continuedSession = message => message.role === 'user' && (typeof message.content === 'string' ? [message.content]
   : Array.isArray(message.content) ? message.content.filter(block => block.type === 'text').map(block => block.text) : [])
