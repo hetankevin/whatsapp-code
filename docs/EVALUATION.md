@@ -123,6 +123,7 @@ Run one batch at a time: the gateway serializes requests through one WhatsApp ch
 | Eight tasks (six fixes, the TTL fix, the CSV parser feature) handed over one per turn in one native session, Z4 / Z6 | 2/2 (285 and 320 s); each session compacted natively once and finished after resuming / 1/1 (297 s; Z6 differs from Z5 only on filtered test runs, which this session never used) |
 | Wider work, Z5: a JavaScript feature across four modules, a JavaScript refactor into a shared module, Python fixes across modules, a Python feature across three modules; held-out judges | **8/8** (two each; 20-101 s; 72 CLIPPY replies); 4/4 again on Z7 and on Z12 |
 | Neighbouring-test traps and filtered-test cases, A-B-B-A against candidate Z10, pre-registered (router, flags x3; Express 23, ESLint 10 x2; Express 17; two feature commits) | Z7 12/13, Z10 12/13; Z10 not adopted (one failure caused by its unfiltered rerun) |
+| Sealed group of six more upstream ESLint feature commits, selected by a fixed rule, first contact | 4/6: Z12 3/3; Z7 1/3 (both failures were the first-reply tools claim Z12 repairs) |
 | Real upstream ESLint feature commits in the full repository (four commits, 3-5 implementation files each, whole-suite preservation), pre-registered, two valid attempts each, 900 s budget | Z5 5/8, Z7 5/8 (each commit passed at least once on Z7; passes took 76-596 s and 12-70 CLIPPY replies) |
 | Meta AI's think-hard mode on top of CLIPPY, A-B-B-A on Express 23, ESLint 12, ESLint 17, Z5 | think-hard 2/6 vs default 5/6 (5/5 valid); stays off |
 | The three sealed-group and holdout stalls (announced next step), same cases rerun on Z4 | 6/6 |
@@ -259,6 +260,23 @@ Failures, from the saved sessions and the private reply logs:
 - **13ef1c72, Z7 attempt 2:** CLIPPY sent a whole EDIT frame as the text of a one-block JSON answer, and the gateway accepted it as the final answer (49 s, no edit). Outside JSON the same text is always an edit. One of 9,281 logged replies has this shape; candidate Z9 parses it as an edit (not yet measured live).
 
 **Pre-registration 6 and the Z7 decision.** Written in HANDOFF before any run: adopt Z7 if FEAT-Z7 passes at least as many attempts as the Z5 baseline, neither targeted failure (the untested no-op ending; a tools-unavailable claim accepted as final) recurs on Z7, and a guard set (the 7 dev cases, Express 23 and the 4 wide tasks, once each) has at most one failure attributable to the change. Result: 5/8 against 5/8; neither failure recurred (the no-op path fired once, in an attempt that later hit the turn limit; the tools repair never fired); guard 12/12 (dev 7/7, Express 23 1/1, wide 4/4; 25-62 s each). Z7 is on main (079d6da). Two attempts per case cannot separate the revisions; what the set does show is that a multi-file feature in a large real repository is within reach (every commit passed at least once on Z7; 10 of 16 valid attempts across both revisions) but not yet reliable.
+
+### Sealed upstream feature group (pre-registration 9)
+
+To narrow the 5/8 estimate, six more ESLint feature commits were chosen by a rule fixed before any task was built or read (`scripts/select_upstream_features.py`): first-parent commits from 2016-2017 whose subject starts with "New:" or "Update:", modifying 2-5 existing `lib/` files and adding none, changing `tests/lib/`, leaving `package.json` alone, ordered by the SHA-256 of the hash; the first six that validate. They are 4567ab1a (2 implementation files), b02fbb65 (2), 2cdfb4e2 (3), 12906577 (2), bf4d8cf2 (4) and 90f78f44 (5); built like the first feature set. Each ran once on first contact (900 s, 80 turns, scorer 11, CLIPPY only).
+
+| Commit | Revision | Result |
+|---|---|---|
+| 4567ab1a | Z7 | PASS (69 s, 15 replies) |
+| b02fbb65 | Z7 | fail: first reply claimed the tools were unavailable (28 s, 1 reply) |
+| 2cdfb4e2 | Z7 | fail: the same (9 s, 1 reply) |
+| 12906577 | Z12 | PASS (74 s, 6 replies) |
+| bf4d8cf2 | Z12 | PASS (117 s, 19 replies) |
+| 90f78f44 | Z12 | PASS (252 s, 36 replies, 12 edits) |
+
+First contact: 4/6; 3/3 on Z12. Neither failure was a wrong patch: both sessions ended on CLIPPY's first reply with the tools-unavailable claim that Z12 repairs (see "What changed in the gateway"). The batch was stopped after the second such failure and amended in HANDOFF before any further run: Z12 was built, passed its guard (11/11) and was adopted, and the three unspent cases ran on it. A second attempt of all six on Z12 is running.
+
+Fixture correction (November 30). Four of these fixtures (2cdfb4e2, 12906577, bf4d8cf2, 90f78f44) load an old `mock-fs` from `tests/lib/config.js` and `tests/lib/util/npm-util.js`, which refuses Node 22 at `require`, so the whole-suite preservation command crashed before running any test, on the reference too. The three Z12 attempts were first scored as preservation failures with 0 tests run. Preservation for those four now runs every other test file explicitly (261-291 files; the excluded files are recorded in the manifest), the runner refuses any fixture whose reference preservation runs no tests, and the attempts were judged again from their saved diffs: all three pass, with 11,020-14,692 preserved tests and no new failure. While repairing the manifest the suite was first run inside the reference checkouts and wrote two cache directories into them; the runner's fixture fingerprints caught it, the directories were removed (every fingerprint matches its first record again), and the builder now works on a copy.
 
 ### Narrowed verification (Z6, not adopted)
 
