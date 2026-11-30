@@ -118,9 +118,9 @@ Run one batch at a time: the gateway serializes requests through one WhatsApp ch
 | BugsJS dev cases (7), regression passes on Z2 / Z4 / Z5 / Z7 / Z12 | 7/7 / 6/7 / 7/7 / 7/7 / 7/7 (the Z4 failure was a WhatsApp drop during a send after a correct edit; fixed in Z5, and that case then passed 3/3) |
 | Cases that failed on Y (thrash, disconnect), same cases rerun on Z2 | 8/8 (were 2/8) |
 | Six small realistic fixes, A-B-B-A against the old backend, same binary | 24/24 (old backend 13/24) |
-| Six-module single session with a `--resume` follow-up, Z2 | 2/2 (about 95 s each) |
-| Six modules handed over one per turn through six `--resume` follow-ups, Z2 / Z3 / Z4 | 2/2 / 2/2 / 2/2 (200-250 s each on Z3-Z4, no test loop) |
-| Eight tasks (six fixes, the TTL fix, the CSV parser feature) handed over one per turn in one native session, Z4 / Z6 | 2/2 (285 and 320 s); each session compacted natively once and finished after resuming / 1/1 (297 s; Z6 differs from Z5 only on filtered test runs, which this session never used) |
+| Six-module single session with a `--resume` follow-up, Z2 / Z12 | 2/2 (about 95 s each) / 2/2 (81 s each) |
+| Six modules handed over one per turn through six `--resume` follow-ups, Z2 / Z3 / Z4 / Z12 | 2/2 / 2/2 / 2/2 / 2/2 (200-250 s each on Z3-Z4, no test loop; 175 and 260 s on Z12) |
+| Eight tasks (six fixes, the TTL fix, the CSV parser feature) handed over one per turn in one native session, Z4 / Z6 / Z12 | Z12: 2/2 (249 and 303 s, all eight held-out judges each time, no compaction needed at the default window). Earlier: 2/2 (285 and 320 s); each session compacted natively once and finished after resuming / 1/1 (297 s; Z6 differs from Z5 only on filtered test runs, which this session never used) |
 | Wider work, Z5: a JavaScript feature across four modules, a JavaScript refactor into a shared module, Python fixes across modules, a Python feature across three modules; held-out judges | **8/8** (two each; 20-101 s; 72 CLIPPY replies); 4/4 again on Z7 and on Z12 |
 | Neighbouring-test traps and filtered-test cases, A-B-B-A against candidate Z10, pre-registered (router, flags x3; Express 23, ESLint 10 x2; Express 17; two feature commits) | Z7 12/13, Z10 12/13; Z10 not adopted (one failure caused by its unfiltered rerun) |
 | Sealed group of six more upstream ESLint feature commits, selected by a fixed rule | First contact 4/6 (Z12 3/3; Z7 1/3, both failures the first-reply tools claim Z12 repairs); second attempt on Z12 6/6; **Z12 9/9** |
