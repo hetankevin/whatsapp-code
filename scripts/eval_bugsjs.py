@@ -450,7 +450,7 @@ def reference_failures(case, out, runs=3):
         return None
     cache = out / (f"reference3-{case['id']}.json" if SCORER_REVISION < 5 else f"reference3-v{TEST_REVISION}-{case['id']}.json")
     if cache.exists():
-        return json.loads(cache.read_text())
+        return require_tests(case, json.loads(cache.read_text()))
     counts, passing = {}, []
     with tempfile.TemporaryDirectory(prefix='wa-eval-ref-') as tmp:
         project = Path(tmp) / 'full'
@@ -464,6 +464,14 @@ def reference_failures(case, out, runs=3):
             passing.append(result.get('passing', 0))
     reference = {'counts': counts, 'min_passing': min(passing), 'max_passing': max(passing), 'runs': runs}
     write_atomic(cache, json.dumps(reference, indent=2) + '\n')
+    return require_tests(case, reference)
+
+
+def require_tests(case, reference):
+    # A preservation command that runs no tests on the fixed revision can never pass, and every attempt
+    # would fail it (four sealed feature fixtures, November 30: old mock-fs refuses Node 22 at load).
+    if reference['max_passing'] == 0:
+        raise SystemExit(f"case {case['id']}: the preservation command runs no tests on the fixed revision; fix the fixture")
     return reference
 
 
@@ -544,7 +552,7 @@ def score(case, pre, patch, out_stem, reference=None):
             'correct': correct}
 
 
-def rescore(cases, out, labels):
+def rescore(cases, out, labels, rejudge=False):
     """Re-judge saved candidate diffs with the current scorer. Originals stay untouched."""
     for label in labels:
         for case in cases:
@@ -556,7 +564,8 @@ def rescore(cases, out, labels):
                 patch = Path(stem + '.diff').read_text() if Path(stem + '.diff').exists() else ''
                 # Judging is unchanged since TEST_REVISION: reuse a judgement made at that revision or later.
                 judged = None
-                for source in (Path(stem + f'.rescore{TEST_REVISION}.json'), path):
+                # --rejudge: the fixture's commands were corrected, so a saved judgement no longer applies.
+                for source in () if rejudge else (Path(stem + f'.rescore{TEST_REVISION}.json'), path):
                     saved = (json.loads(source.read_text()).get('score') or {}) if source.exists() else {}
                     if saved.get('scorer', 0) >= TEST_REVISION:
                         judged = saved
@@ -634,6 +643,7 @@ def main():
     parser.add_argument('--resume-prompt', action='append', help='print mode: resume the session with this follow-up (repeatable; a case may also list resume_prompts)')
     parser.add_argument('--context-tokens', type=int, help='client context window, to force native compaction')
     parser.add_argument('--rescore', nargs='*', help='re-judge saved runs under these labels, then exit')
+    parser.add_argument('--rejudge', action='store_true', help='with --rescore: judge again instead of reusing a saved judgement')
     parser.add_argument('--configured-test', action='store_true', help='set WA_TEST_COMMAND to the case command (configured, not default)')
     parser.add_argument('--require-clippy', action='store_true',
                         help='start each attempt only after CLIPPY answers a probe, and stop the batch when an attempt '
@@ -650,7 +660,7 @@ def main():
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     if args.rescore is not None:
-        rescore(cases, out, args.rescore or [args.label])
+        rescore(cases, out, args.rescore or [args.label], args.rejudge)
         return
     runs = out / args.label
     runs.mkdir(exist_ok=True)

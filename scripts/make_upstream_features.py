@@ -60,6 +60,30 @@ def reference_failures(full, target):
     return sorted({m.rstrip(':') for m in re.findall(r'^\s+\d+\) (.+)$', text, re.M)})
 
 
+def preservation(full):
+    """The whole tests/lib suite, or, when some test file cannot even load on the reference under this Node
+    (old mock-fs throws "Unsupported Node version" at require), every other test file listed explicitly.
+    Returns (command, excluded files)."""
+    whole = MOCHA + ['--recursive', 'tests/lib']
+    runs = lambda cmd: subprocess.run(cmd, cwd=full, capture_output=True, text=True)
+    out = runs(whole)
+    if re.search(r'^\s*\d+ passing', out.stdout + out.stderr, re.M):
+        return whole, []
+    files = sorted(str(p.relative_to(full)) for p in (full / 'tests/lib').rglob('*.js'))
+    excluded = []
+    for _ in range(20):
+        out = runs(MOCHA + files)
+        text = out.stdout + out.stderr
+        if re.search(r'^\s*\d+ passing', text, re.M):
+            return MOCHA + files, excluded
+        crash = re.search(r'(tests/lib/[^\s:()]+\.js):\d+', text)
+        if not crash or crash.group(1) not in files:
+            break
+        files.remove(crash.group(1))
+        excluded.append(crash.group(1))
+    raise SystemExit(f'{full}: no loadable preservation suite (excluded so far: {excluded})')
+
+
 def build(repo, root, commits=COMMITS, keep=None):
     manifest = []
     for commit in commits:
@@ -90,8 +114,9 @@ def build(repo, root, commits=COMMITS, keep=None):
             # (such as 'execute\(\)\ should') whatever the allow rules say.
             pattern = '|'.join(re.sub(r'[^A-Za-z0-9 ]', '.', title) for title in broken)
             target = target + ['--grep', pattern, '--invert']
+        preserve, unloadable = preservation(full)
         case = {'id': case_id, 'group': 'feature-upstream', 'test_dir': str(start), 'full_dir': str(full),
-                'cmd': target, 'broader': target, 'preserve': MOCHA + ['--recursive', 'tests/lib'],
+                'cmd': target, 'broader': target, 'preserve': preserve, 'excluded_from_preserve': unloadable,
                 'excluded_from_target': broken, 'task': task_text(repo, commit)}
         if keep is not None and not validate([case]):
             print('skipped', case_id, '(does not validate)')
