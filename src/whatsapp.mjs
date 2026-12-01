@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { extractText, GatewayError, parseReply } from './protocol.mjs';
 
 const MUSE = '1807055946647697@bot';
+const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.';
 
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
@@ -253,7 +254,10 @@ export class WhatsApp {
       };
       p.quiet = setTimeout(quiet, this.quietAfter);
     }
-    const message = {id, prompt, ...(p.request.sessionKey ? {session: p.request.sessionKey} : {}), ...(standard ? {caps: 'none'} : {})};
+    // Muse's text outside code is rewritten into WhatsApp formatting (* and _
+    // change), which corrupts code and JSON; inside a fence it arrives intact.
+    const sent = this.bot === MUSE && p.request.validators?.size ? prompt + MUSE_FORMAT : prompt;
+    const message = {id, prompt: sent, ...(p.request.sessionKey ? {session: p.request.sessionKey} : {}), ...(standard ? {caps: 'none'} : {})};
     this.child.stdin.write(JSON.stringify(message)+'\n', err => {
       if (err && this.pending === p && p.id === id) p.reject(err);
     });

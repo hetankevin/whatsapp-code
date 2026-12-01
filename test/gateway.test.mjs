@@ -130,6 +130,10 @@ test('Muse unified replies are read and matched by the next reply chain',async()
  assert.equal(extractText(unified([md('a'),md('```js\nx\n```')])),'a\n\n```js\nx\n```');
  assert.equal(extractText(unified([{view_model:{primitive:{__typename:'GenAIImageUXPrimitive',text:'alt'}}}])),'');
  assert.equal(extractText({richResponseMessage:{unifiedResponse:{data:'not base64 json'}}}),'');
+ // A whole-reply fence (asked of Muse so WhatsApp leaves * and _ alone) is unwrapped; partial fences stay.
+ assert.equal(extractText(unified([md('```\nEDIT r1 2 2\nconst a = 2 ** 3; /** x */\n```')])),'EDIT r1 2 2\nconst a = 2 ** 3; /** x */');
+ assert.equal(extractText(unified([md('Done.'),md('```js\nx\n```')])),'Done.\n\n```js\nx\n```');
+ assert.equal(extractText(unified([md('```\na\n```\nb\n```\nc\n```')])),'```\na\n```\nb\n```\nc\n```');
  const w=Object.create(WhatsApp.prototype); const r=prepare(body()); let resolved=null;
  w.bot='1807055946647697@bot';
  w.pending={id:'outbound',request:r,messageIds:new Set(),resolve:x=>{resolved=x},reject:e=>{throw e}};

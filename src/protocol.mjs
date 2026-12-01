@@ -253,6 +253,12 @@ const lineEditInputSchema = {
 
 // A short reply that only announces the next step ("Fixing X by Y.").
 const announcedStep = /^(?:(?:Now,? |Next,? )?(?:let me (?!know\b)|I'll now |I will now |now I'll )|(?:Fixing|Applying|Editing|Updating|Patching|Implementing|Modifying|Changing|Adding|Removing|Rewriting|Running|Reading|Inspecting|Searching|Testing)\b)/i;
+// Muse narrates a finding and then the step ("Found it — X. Adding Y."), so
+// the step can be the last sentence rather than the first.
+const lastSentence = text => text.split(/(?<=[.!?])\s+(?=[A-Z\x60])/).at(-1) ?? '';
+// Before any tool use, only an explicit look-first step counts: a plain answer
+// to a question ("Reading it as written, ...") must stay final.
+const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening)\b/i;
 const toolsUnavailableClaim = /not available to (?:this|the) agent|(?:do not|don't|cannot|can't) (?:have )?access (?:to )?(?:the )?(?:tools?|files?|repository|file ?system|checkout)|tools? (?:are|is|were) (?:not available|unavailable)|(?:tools?|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60)[^.\n]{0,80}?\b(?:are|is|were) (?:not available|unavailable|not accessible)|tools? (?:no longer|do not|don't|cannot|can't) (?:reach|access|see)\b/i;
 
 // The same claim with a long checkout path between its parts (sealed feature group, November 30:
@@ -1528,8 +1534,11 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   // step of a task already using tools, the session would stop before that
   // step, often with no change made. Ask once for the tool.
   const said = text.trim();
-  if (!finalAttempt && calls.length === 0 && request.taskUsedTools && request.choice.type === 'auto' && request.validators?.size &&
-      said.length <= 300 && !said.includes('\n\n') && announcedStep.test(said)) {
+  const announces = request.taskUsedTools
+    ? announcedStep.test(said) || announcedStep.test(lastSentence(said))
+    : announcedStep.test(said) && looksFirst.test(said);
+  if (!finalAttempt && calls.length === 0 && request.choice.type === 'auto' && request.validators?.size &&
+      said.length <= 300 && !said.includes('\n\n') && announces) {
     throw repairableError('This reply announces a next step but requests no tool, so Claude Code would end the session before that step. Request the tool for it now (an EDIT frame for an edit), or give a final answer that reports the outcome or a concrete blocker.');
   }
   // One reminder only. A second text reply is accepted as the final answer,
@@ -1972,7 +1981,12 @@ function unifiedText(data) {
     for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
   };
   visit(parsed?.sections);
-  return texts.join('\n\n');
+  const text = texts.join('\n\n');
+  // WhatsApp rewrites Markdown outside code into its own formatting
+  // (/** */ becomes /_* _/, __x__ becomes *x*), which cannot be undone, so
+  // Muse is asked to fence its whole reply. Unwrap that one fence.
+  const whole = /^\s*(\x60{3,})[\w-]*\n([\s\S]*?)\n\1\s*$/.exec(text);
+  return whole && !whole[2].includes(whole[1]) ? whole[2] : text;
 }
 
 // Read only known text fields. Never interpret arbitrary protobuf metadata as model output.

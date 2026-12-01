@@ -1206,6 +1206,13 @@ test('a reply that only announces the next step is asked once for the tool', () 
   }
   const fresh = prepare({tools, messages: [{role: 'user', content: 'What does writeArray do?'}]});
   assert.equal(parseReply('Reading it as written, writeArray encodes a typed list.', fresh, {matchedTurn: true}).content[0].type, 'text');
+  // Muse's shapes: the step after a finding, and a look-first step before any tool.
+  const found = 'Found it — `--no-color` currently throws as unknown. Adding negation handling, with exact names taking precedence.';
+  assert.throws(() => parseReply(found, working, {matchedTurn: true}), /announces a next step/);
+  const start = prepare({tools, messages: [fix]});
+  const locate = 'Fixing `Router.use()` to flatten nested middleware arrays — first locating the router code.';
+  assert.throws(() => parseReply(locate, start, {matchedTurn: true}), /announces a next step/);
+  assert.equal(parseReply('Fixing it needs the decoder too, so I changed nothing.', start, {matchedTurn: true}).content[0].type, 'text');
   const long = ('Updating notes: ' + 'the encoder writes each element in turn. '.repeat(10)).trim();
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
 });
