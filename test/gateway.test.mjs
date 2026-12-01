@@ -546,3 +546,13 @@ test('a closing fence glued to the call line, and code shown before a read-only 
   assert.throws(() => parseReply(shown + 'Run it:\n' + fence + '\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pytest"}}]}\n' + fence, r, {matchedTurn: true}));
   assert.throws(() => parseReply('Edit:\n' + fence + '\nEDIT r1 1 2\nx = 1\nEND\n' + fence + '\nThen:\n' + fence + '\n' + read + '\n' + fence, r, {matchedTurn: true}));
 });
+test('a later call missing its type in a tool-call reply is still a call', () => {
+  const tools = ['Write', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Check it'}], tools});
+  const write = {type: 'tool_use', name: 'Write', input: {file_path: '/tmp/t.py', content: 'print(1)\n'}};
+  const reply = parseReply(JSON.stringify({content: [write, {name: 'Bash', input: {command: 'python /tmp/t.py'}}]}), r, {matchedTurn: true});
+  assert.deepEqual(reply.content.map(block => [block.type, block.name]), [['tool_use', 'Write'], ['tool_use', 'Bash']]);
+  // Not for an unknown name, and not when no block is marked as a call.
+  assert.throws(() => parseReply(JSON.stringify({content: [write, {name: 'Deploy', input: {}}]}), r, {matchedTurn: true}), /unknown content block/);
+  assert.throws(() => parseReply(JSON.stringify({content: [{name: 'Bash', input: {command: 'ls'}}]}), r, {matchedTurn: true}));
+});

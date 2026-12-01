@@ -2106,6 +2106,14 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       Array.isArray(obj) && obj.length > 0 && obj.every(block => block?.type === 'tool_use')) {
     obj = {content: obj};
   }
+  // Z17: in a reply whose first block is a tool call, Muse sometimes drops
+  // "type" from a later one ({"name":"Bash","input":{...}}; 2 of 364 SWE-bench
+  // replies on December 1). A block with a tool's name and an input object is a call.
+  if (Array.isArray(obj?.content) && obj.content[0]?.type === 'tool_use') {
+    obj.content = obj.content.map(block => block && typeof block === 'object' && block.type === undefined &&
+      typeof block.name === 'string' && request.validators?.has(block.name) &&
+      block.input && typeof block.input === 'object' && !Array.isArray(block.input) ? {type: 'tool_use', ...block} : block);
+  }
   // Meta AI sometimes requests an edit in the transcript's own display form,
   // changed_lines {before, after}. That is a search and replace: map it to
   // native Edit old_string and new_string.
