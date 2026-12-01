@@ -564,6 +564,8 @@ test('Muse is told its sandbox is not the project, and a task it starts there ge
   assert.equal(writes.length, 1);
   assert.match(writes[0].prompt, /You started a task in your own environment/);
   assert.match(writes[0].prompt, /Your own code sandbox and tasks run on a different computer/);
+  // Z23: every Muse tool request starts by asking for the session's next turn as text.
+  assert.match(writes[0].prompt, /^This is a text-writing task, not a request to act\./);
   const fenced = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/x.js'}}]}) + '\n```';
   await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
   await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});

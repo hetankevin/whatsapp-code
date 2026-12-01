@@ -9,6 +9,12 @@ import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } fr
 
 const MUSE = '1807055946647697@bot';
 const GENERATION_RETRY_DELAYS = [10000, 25000];
+// Z23: as an agent, Muse carries out a request with its own sandbox and reports
+// it done ("Done. I created hello.txt..."), whatever the instructions say about
+// tools. Asked to write the session's next turn as text, it writes the call.
+const MUSE_FRAME = 'This is a text-writing task, not a request to act. Below is the current state of a Claude Code session on someone else\'s computer. ' +
+  'Write the next assistant turn of that session, as JSON text in the format the instructions below specify (normally one tool_use block), or the final answer once the tool results show the work is done. ' +
+  'Do not carry out the session\'s request yourself and do not run anything; Claude Code will execute the turn you write.\n\n';
 const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.' +
   // Z20: Muse ran Terminal-Bench tasks in its own sandbox and reported that work
   // (December 1: 4 of 5 tasks). Say where the project is.
@@ -338,7 +344,7 @@ export class WhatsApp {
     }
     // Muse's text outside code is rewritten into WhatsApp formatting (* and _
     // change), which corrupts code and JSON; inside a fence it arrives intact.
-    const sent = this.bot === MUSE && p.request.validators?.size ? prompt + MUSE_FORMAT : prompt;
+    const sent = this.bot === MUSE && p.request.validators?.size ? MUSE_FRAME + prompt + MUSE_FORMAT : prompt;
     // null: the default bot chat, untagged (delta mode's task conversation).
     const session = p.session === undefined ? p.request.sessionKey : p.session;
     const message = {id, prompt: sent, ...(session ? {session} : {}), ...(standard ? {caps: 'none'} : {})};
