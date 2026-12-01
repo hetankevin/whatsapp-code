@@ -182,9 +182,12 @@ def wait_for_quota():
         if over_day:
             # Wait until enough of the past day's replies age out.
             edge = sorted(recent)[len(recent) - daily]
-            time.sleep(max(30, 86400 - (now - edge).total_seconds() + 5))
+            due = 86400 - (now - edge).total_seconds() + 5
         else:
-            time.sleep(max(30, 3600 - (now - min(hour)).total_seconds() + 5))
+            due = 3600 - (now - min(hour)).total_seconds() + 5
+        # Short steps against the wall clock: time.sleep stops counting while
+        # the Mac sleeps, which stretched one 20-hour wait by 4.4 hours.
+        time.sleep(min(300, max(30, due)))
 
 def exercise(name, mode, timeout, output, tools, verify_edits=False, *, spec=None):
     spec = SCENARIOS[name] if spec is None else spec
