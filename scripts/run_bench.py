@@ -39,7 +39,9 @@ AGENT_ENV = {
     'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '2048',
     'MAX_THINKING_TOKENS': '0',
     'CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING': '1',
-    'API_TIMEOUT_MS': '150000',
+    # Z26: Muse's agent can work for minutes before answering; the gateway holds
+    # its request open while the agent reports it is working.
+    'API_TIMEOUT_MS': '600000',
     'CLAUDE_CODE_MAX_RETRIES': '0',
     'CLAUDE_CODE_GATEWAY_HINT_HEADERS': '1',
     'DISABLE_AUTOUPDATER': '1',
