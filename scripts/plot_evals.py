@@ -1,154 +1,174 @@
 #!/usr/bin/env python3
 """Draw the README's evaluation charts as light and dark SVGs.
 
-The numbers are the end-to-end pass counts reported in docs/EVALUATION.md
-(scorer revision 11); each row names its source there. Edit DATA below when
-the report changes, then run: python3 scripts/plot_evals.py
+The numbers are end-to-end pass counts from docs/EVALUATION.md (scorer
+revision 11); each row names its source there. Edit the data below when the
+report changes, then run: python3 scripts/plot_evals.py
 """
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / 'docs' / 'img'
-FONT = "system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+SANS = "system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+SERIF = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif"
 
-# Meta AI's reasoning backend (CLIPPY) through the gateway.
+# Benchmark families, coloured like a legend of sources.
+FAMILIES = {
+    'bugsjs': ('BugsJS (published benchmark)', '#2f62e9'),
+    'eslint': ('Upstream ESLint feature commits', '#7b5cf0'),
+    'built': ('Tasks built for this evaluation', '#16b3a0'),
+}
+
+# Meta AI's reasoning backend (CLIPPY) through the gateway, sorted high to low.
 BENCHMARKS = [
-    # (label lines, passed, attempts)  -- source in docs/EVALUATION.md
-    (['Small realistic', 'bug fixes'], 24, 24),          # matched backend comparison, middle tier
-    (['Multi-module', 'tasks'], 16, 16),                 # wider work: Z5 8/8, Z7 4/4, Z12 4/4
-    (['Sealed ESLint', 'feature commits'], 9, 9),        # pre-registration 9, Z12
-    (['BugsJS', 'dev cases'], 7, 7),                     # dev regression pass, Z12
-    (['Long-horizon', 'sessions'], 6, 6),                # chain-eight, chain-six, long-six on Z12
-    (['Sealed BugsJS', 'bugs'], 32, 36),                 # four sealed groups, first contact (S, Z2, Z5, Z5)
-    (['ESLint feature', 'commits, first set'], 5, 8),    # pre-registration 6, Z7
+    # (label, family, passed, attempts)  -- source in docs/EVALUATION.md
+    ('Small realistic bug fixes', 'built', 24, 24),     # matched backend comparison, middle tier
+    ('Multi-module tasks', 'built', 16, 16),            # wider work: Z5 8/8, Z7 4/4, Z12 4/4
+    ('Sealed ESLint features', 'eslint', 9, 9),         # pre-registration 9, Z12
+    ('BugsJS dev cases', 'bugsjs', 7, 7),               # dev regression pass, Z12
+    ('Long-horizon sessions', 'built', 6, 6),           # chain-eight, chain-six, long-six on Z12
+    ('Sealed BugsJS bugs', 'bugsjs', 32, 36),           # four sealed groups, first contact (S, Z2, Z5, Z5)
+    ('ESLint features, first set', 'eslint', 5, 8),     # pre-registration 6, Z7
 ]
 
-# CLIPPY against Meta AI's standard backend (LLAMA_PROD).
+# Score by benchmark for each backend (same gateway and Claude Code).
+SERIES = [
+    ('Small realistic bug fixes', '#2f62e9'),
+    ('BugsJS dev cases', '#16b3a0'),
+    ('Held-out BugsJS bugs', '#f29d12'),
+]
 BACKENDS = [
-    # (label, (clippy passed, attempts), (standard passed, attempts))
-    ('Small realistic bug fixes (matched)', (24, 24), (13, 24)),
-    ('BugsJS dev cases', (7, 7), (1, 138)),
-    ('Held-out BugsJS bugs', (32, 36), (0, 21)),
+    # (group label, [(passed, attempts) per SERIES entry])
+    ('Meta AI · CLIPPY', [(24, 24), (7, 7), (32, 36)]),
+    ('Meta AI · LLAMA_PROD', [(13, 24), (1, 138), (0, 21)]),
 ]
 
 THEMES = {
-    'light': dict(surface='#fcfcfb', primary='#0b0b0b', secondary='#52514e', muted='#898781',
-                  grid='#e1e0d9', axis='#c3c2b7', border='rgba(11,11,11,0.10)',
-                  series=['#2a78d6', '#eb6834']),
-    'dark': dict(surface='#1a1a19', primary='#f0efec', secondary='#c3c2b7', muted='#898781',
-                 grid='#2c2c2a', axis='#383835', border='rgba(255,255,255,0.10)',
-                 series=['#3987e5', '#d95926']),
+    'light': dict(card='#ffffff', border='#e6e6e6', title='#111111', sub='#8c8c8c',
+                  label='#3a3a3a', grid='#d6d6d6', note='#9a9a9a'),
+    'dark': dict(card='#161616', border='#2e2e2e', title='#f2f2f2', sub='#9a9a9a',
+                 label='#d0d0d0', grid='#3a3a3a', note='#8a8a8a'),
 }
 
 
-def esc(text):
-    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-
-
 def rate(passed, total):
-    return int(100 * passed / total + 0.5)  # round half up: 5/8 -> 63%
+    return int(100 * passed / total + 0.5)  # round half up: 5/8 -> 63
 
 
-def text(x, y, s, size, fill, anchor='start', weight=400):
-    return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" font-weight="{weight}" fill="{fill}" '
-            f'text-anchor="{anchor}">{esc(s)}</text>')
+def esc(s):
+    return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
-def column(x, base, top, width, fill, r=4):
-    """A column with a 4px rounded data end and a square baseline."""
-    if base - top < r:
-        r = max(base - top, 0)
-    return (f'<path d="M{x:.1f},{base:.1f} V{top + r:.1f} A{r},{r} 0 0 1 {x + r:.1f},{top:.1f} '
-            f'H{x + width - r:.1f} A{r},{r} 0 0 1 {x + width:.1f},{top + r:.1f} V{base:.1f} Z" fill="{fill}"/>')
+def column(x, base, top, width, fill, r=3):
+    """A wide column with slightly rounded top corners and a square base."""
+    r = min(r, max(base - top, 0))
+    return (f'<path d="M{x:.1f},{base:.1f} V{top + r:.1f} Q{x:.1f},{top:.1f} {x + r:.1f},{top:.1f} '
+            f'H{x + width - r:.1f} Q{x + width:.1f},{top:.1f} {x + width:.1f},{top + r:.1f} V{base:.1f} Z" fill="{fill}"/>')
 
 
-def bar(left, y, length, thickness, fill, r=4):
-    """A horizontal bar with a rounded data end and a square baseline."""
-    if length < r:
-        r = max(length, 0)
-    end = left + length
-    return (f'<path d="M{left:.1f},{y:.1f} H{end - r:.1f} A{r},{r} 0 0 1 {end:.1f},{y + r:.1f} '
-            f'V{y + thickness - r:.1f} A{r},{r} 0 0 1 {end - r:.1f},{y + thickness:.1f} H{left:.1f} Z" fill="{fill}"/>')
-
-
-def frame(width, height, t, title, subtitle, body, desc):
+def card(width, height, t, title, subtitle, body, desc, accent=None):
+    mark = f'<rect x="32" y="34" width="22" height="22" fill="{accent}"/>' if accent else ''
+    tx = 66 if accent else 32
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="{esc(title)}">
 <title>{esc(title)}</title>
 <desc>{esc(desc)}</desc>
-<g font-family="{FONT}">
-<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="12" fill="{t['surface']}" stroke="{t['border']}"/>
-{text(28, 44, title, 20, t['primary'], weight=600)}
-{text(28, 68, subtitle, 13, t['secondary'])}
+<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="14" fill="{t['card']}" stroke="{t['border']}"/>
+{mark}
+<text x="{tx}" y="55" font-family="{SERIF}" font-size="32" fill="{t['title']}">{esc(title)}</text>
+<text x="32" y="88" font-family="{SANS}" font-size="15" fill="{t['sub']}">{esc(subtitle)}</text>
+<g font-family="{SANS}">
 {body}
 </g>
 </svg>
 '''
 
 
-def benchmarks_chart(t):
-    width, height = 900, 430
-    left, right, top, base = 72, 876, 110, 330
+def gridlines(left, right, top, base, t):
+    out = []
+    for frac in (0, 0.25, 0.5, 0.75, 1):
+        y = base - (base - top) * frac
+        out.append(f'<line x1="{left}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" stroke="{t["grid"]}" '
+                   f'stroke-width="1" stroke-dasharray="2 4"/>')
+    return out
+
+
+def rotated_label(x, y, lines, t):
+    """Category label set at 45 degrees under a bar, like the reference charts."""
+    spans = []
+    for i, line in enumerate(lines):
+        fill = f' fill="{t["note"]}"' if i else ''
+        spans.append(f'<tspan x="0" dy="{0 if i == 0 else 17}"{fill}>{esc(line)}</tspan>')
+    return (f'<text transform="translate({x:.1f},{y:.1f}) rotate(-45)" text-anchor="end" '
+            f'font-size="14" fill="{t["label"]}">{"".join(spans)}</text>')
+
+
+def legend(items, x, y, t):
+    out, cx = [], x
+    for name, color in items:
+        out.append(f'<circle cx="{cx + 6}" cy="{y - 5}" r="6" fill="{color}"/>')
+        out.append(f'<text x="{cx + 18}" y="{y}" font-size="15" fill="{t["label"]}">{esc(name)}</text>')
+        cx += 30 + len(name) * 7.6
+    return out
+
+
+def index_chart(t):
+    width, height = 900, 610
+    left, right, top, base = 130, 868, 150, 430
     slot = (right - left) / len(BENCHMARKS)
-    parts = []
-    for pct in (0, 25, 50, 75, 100):
-        y = base - (base - top) * pct / 100
-        color = t['axis'] if pct == 0 else t['grid']
-        parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" stroke="{color}" stroke-width="1"/>')
-        parts.append(text(left - 10, y + 4, f'{pct}%', 11, t['muted'], 'end'))
-    for i, (lines, passed, total) in enumerate(BENCHMARKS):
-        cx = left + slot * (i + 0.5)
-        y = base - (base - top) * passed / total
-        parts.append(column(cx - 12, base, y, 24, t['series'][0]))
-        parts.append(text(cx, y - 8, f'{rate(passed, total)}%', 13, t['primary'], 'middle', 600))
-        for j, line in enumerate(lines):
-            parts.append(text(cx, base + 22 + 16 * j, line, 12, t['secondary'], 'middle'))
-        parts.append(text(cx, base + 22 + 16 * len(lines) + 2, f'{passed}/{total}', 11, t['muted'], 'middle'))
-    desc = '; '.join(f"{' '.join(l)}: {p}/{n}" for l, p, n in BENCHMARKS)
-    return frame(width, height, t, 'Pass rate by benchmark',
-                 'Meta AI (CLIPPY backend) as the model in native Claude Code sessions. End-to-end passes, independent scorer.',
-                 '\n'.join(parts), desc)
+    bar_w = slot * 0.74
+    parts = legend([FAMILIES[k] for k in FAMILIES], 32, 124, t)
+    parts += gridlines(left, right, top, base, t)
+    for i, (label, family, passed, total) in enumerate(BENCHMARKS):
+        x = left + slot * i + (slot - bar_w) / 2
+        value = rate(passed, total)
+        y = base - (base - top) * value / 100
+        parts.append(column(x, base, y, bar_w, FAMILIES[family][1]))
+        if base - y > 40:  # value inside the bar, as in the reference index chart
+            parts.append(f'<text x="{x + bar_w / 2:.1f}" y="{(y + base) / 2 + 7:.1f}" text-anchor="middle" '
+                         f'font-size="20" font-weight="500" fill="#ffffff">{value}</text>')
+        else:
+            parts.append(f'<text x="{x + bar_w / 2:.1f}" y="{y - 8:.1f}" text-anchor="middle" '
+                         f'font-size="18" fill="{t["label"]}">{value}</text>')
+        parts.append(rotated_label(x + bar_w / 2 + 6, base + 22, [label, f'{passed}/{total} passed'], t))
+    desc = '; '.join(f'{l}: {p}/{n}' for l, _, p, n in BENCHMARKS)
+    return card(width, height, t, 'Coding Benchmark Results',
+                'Claude Code with Meta AI (CLIPPY) via whatsapp-code · end-to-end pass rate (%) · Higher is better',
+                '\n'.join(parts), desc, accent='#7b5cf0')
 
 
-def backends_chart(t):
-    width, height = 900, 372
-    label_w, left, right = 260, 290, 790
-    top, thick, gap, group_gap = 128, 18, 2, 26
-    parts = []
-    # Legend: always present for two series; text in ink, identity in the swatch.
-    for k, name in enumerate(['CLIPPY (reasoning backend)', 'LLAMA_PROD (standard backend)']):
-        x = 28 + k * 250
-        parts.append(f'<rect x="{x}" y="88" width="12" height="12" rx="3" fill="{t["series"][k]}"/>')
-        parts.append(text(x + 20, 98.5, name, 12, t['secondary']))
-    y = top
-    bottom = top + len(BACKENDS) * (2 * thick + gap + group_gap) - group_gap
-    for pct in (0, 25, 50, 75, 100):
-        x = left + (right - left) * pct / 100
-        color = t['axis'] if pct == 0 else t['grid']
-        parts.append(f'<line x1="{x:.1f}" y1="{top - 8}" x2="{x:.1f}" y2="{bottom + 6}" stroke="{color}" stroke-width="1"/>')
-        parts.append(text(x, bottom + 22, f'{pct}%', 11, t['muted'], 'middle'))
-    for label, *pairs in BACKENDS:
-        parts.append(text(left - 16, y + thick + 5, label, 12, t['secondary'], 'end'))
-        for k, (passed, total) in enumerate(pairs):
-            by = y + k * (thick + gap)
-            length = (right - left) * passed / total
-            if length:
-                parts.append(bar(left, by, length, thick, t['series'][k]))
-            parts.append(f'<text x="{left + length + 8:.1f}" y="{by + 13:.1f}" font-size="12" fill="{t["primary"]}">'
-                         f'<tspan font-weight="600">{rate(passed, total)}%</tspan>'
-                         f'<tspan dx="6" fill="{t["muted"]}" font-size="11">{passed}/{total}</tspan></text>')
-        y += 2 * thick + gap + group_gap
-    parts.append(text(28, height - 20, 'Only the small-fixes rows are matched (same gateway, alternating runs). The BugsJS rows compare the standard backend on', 11, t['muted']))
-    parts.append(text(28, height - 6, 'earlier gateway revisions with CLIPPY on later ones, and the held-out rows use different bug sets.', 11, t['muted']))
-    desc = '; '.join(f'{l}: CLIPPY {c[0]}/{c[1]}, standard {s[0]}/{s[1]}' for l, c, s in BACKENDS)
-    return frame(width, height, t, 'The backend decides',
-                 'Same gateway and Claude Code; only the Meta AI backend differs. End-to-end pass rate.',
-                 '\n'.join(parts), desc)
+def grouped_chart(t):
+    width, height = 900, 560
+    left, right, top, base = 48, 868, 205, 450
+    group_w = 330  # groups sit side by side in the middle, as in the reference
+    bar_w, gap = 62, 4
+    parts = legend(SERIES, 32, 132, t)
+    parts += gridlines(left, right, top, base, t)
+    for g, (name, values) in enumerate(BACKENDS):
+        span = len(values) * bar_w + (len(values) - 1) * gap
+        x0 = (left + right) / 2 - group_w * len(BACKENDS) / 2 + group_w * g + (group_w - span) / 2
+        for k, (passed, total) in enumerate(values):
+            x = x0 + k * (bar_w + gap)
+            value = rate(passed, total)
+            y = base - (base - top) * value / 100
+            if value:
+                parts.append(column(x, base, y, bar_w, SERIES[k][1]))
+            # Values rotated above each bar, as in the reference grouped chart.
+            parts.append(f'<text transform="translate({x + bar_w / 2 - 4:.1f},{y - 10:.1f}) rotate(-60)" '
+                         f'font-size="17" fill="{t["label"]}">{value}</text>')
+        parts.append(f'<text x="{x0 + span / 2:.1f}" y="{base + 30}" text-anchor="middle" font-size="15" '
+                     f'fill="{t["label"]}">{esc(name)}</text>')
+    parts.append(f'<text x="32" y="{height - 40}" font-size="12.5" fill="{t["note"]}">Only the small-fixes bars are a matched comparison (same gateway, alternating runs). The BugsJS bars compare</text>')
+    parts.append(f'<text x="32" y="{height - 22}" font-size="12.5" fill="{t["note"]}">LLAMA_PROD on earlier gateway revisions with CLIPPY on later ones; the held-out bars use different bug sets.</text>')
+    desc = '; '.join(f'{n}: ' + ', '.join(f'{s[0]} {p}/{q}' for s, (p, q) in zip(SERIES, v)) for n, v in BACKENDS)
+    return card(width, height, t, 'Score by Benchmark',
+                'Same gateway and Claude Code; only the Meta AI backend differs · pass rate (%) · Higher is better',
+                '\n'.join(parts), desc)
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for mode, t in THEMES.items():
-        (OUT / f'evals-benchmarks-{mode}.svg').write_text(benchmarks_chart(t))
-        (OUT / f'evals-backends-{mode}.svg').write_text(backends_chart(t))
+        (OUT / f'evals-benchmarks-{mode}.svg').write_text(index_chart(t))
+        (OUT / f'evals-backends-{mode}.svg').write_text(grouped_chart(t))
     print('wrote', ', '.join(sorted(p.name for p in OUT.glob('evals-*.svg'))))
 
 
