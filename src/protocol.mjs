@@ -312,6 +312,19 @@ const lastSentence = text => text.split(/(?<=[.!?])\s+(?=[A-Z\x60])/).at(-1) ?? 
 // Before any tool use, only an explicit look-first step counts: a plain answer
 // to a question ("Reading it as written, ...") must stay final.
 const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening)\b/i;
+// Z27: a reply of any length that plans work still to do ("Let's investigate the issue",
+// "we need to modify the ars function", "To proceed, we would need to generate the gates",
+// "Here's an updated version of the file:"). Past-tense reports ("To fix this, I edited ..."),
+// wrap-ups ("Let's summarize", "Let's conclude"), reasoning ("Let's think:") and "let me know"
+// are not plans; nor is showing the fixed code after a pass ("Tests passed. Here's the fixed code:").
+const plansNext = new RegExp([
+  String.raw`\blet['’]s[ \t]+(?!(?:know|think|summari[sz]e|recap|conclude|finali[sz]e|wrap|acknowledge)\b)\w+`,
+  String.raw`\blet us[ \t]+\w+`,
+  String.raw`\bwe (?:still )?(?:need|have) to\b`,
+  String.raw`\bwe(?:['’]ll| will| should| can| could| would| might| must)(?: need to| have to)?[ \t]+(?:try|fix|modify|update|change|edit|write|create|add|run|re-?run|check|implement|adjust|revisit|investigate|install|rewrite|use|generate|compile|test|debug|explore|re-?evaluate|consider|attempt)\b`,
+  String.raw`(?:^|[.!?:][ \t]+|\n)To (?:proceed|fix this|resolve this|address this)\b(?![^.!?\n]*\b(?:I|we)[ \t]+(?:edited|changed|made|updated|added|removed|attempted|used|applied|wrote)\b)`,
+  String.raw`\bHere(?:['’]s| is) (?:an? |the )?(?:updated|corrected|modified|revised|new) version\b`
+].join('|'), 'i');
 const toolsUnavailableClaim = /not available to (?:this|the) agent|(?:do not|don't|cannot|can't) (?:have )?access (?:to )?(?:the )?(?:tools?|files?|repository|file ?system|checkout)|tools? (?:are|is|were) (?:not available|unavailable)|(?:tools?|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60)[^.\n]{0,80}?\b(?:are|is|were) (?:not available|unavailable|not accessible)|tools? (?:no longer|do not|don't|cannot|can't) (?:reach|access|see)\b/i;
 
 // The same claim with a long checkout path between its parts (sealed feature group, November 30:
@@ -1967,6 +1980,20 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   const unfinished = typeof request.unfinished === 'object' ? request.unfinished.message : request.unfinished;
   // After a filtered pass the gateway runs the files unfiltered itself (rerunInsteadOfClaim) rather than asking.
   if (unfinished && calls.length === 0 && !finalAttempt && !request.unfinished?.widen) throw repairableError(unfinished);
+  // Z27: LLAMA_PROD often ends a session on a long reply that plans more work and
+  // requests no tool (Terminal-Bench on z26, December 1: 8 of 20 sessions, all failed, for
+  // example "The test results indicate that both tests failed. Let's investigate the
+  // issue." after a test script that exits 0 on failure). The short-reply check above
+  // misses these, and Claude Code ends the session on them. Ask once for the tool; the
+  // second reply is final either way. In the bench logs no passing session ended on such a reply.
+  const plan = calls.length === 0 && !finalAttempt && request.choice.type === 'auto' && request.validators?.size &&
+    request.taskUsedTools && answered(said).match(plansNext);
+  if (plan) {
+    throw repairableError('This reply plans more work ("' + plan[0].trim() + '") but requests no tool. A reply with no tool call ends ' +
+      'Claude Code\'s turn, so that step would not happen' + (/\x60\x60\x60/.test(said) ? ', and code shown in a code block is not applied' : '') + '. ' +
+      'If the task is not finished, request the tool for the next step now (WRITE path, the file in one fenced code block, then END for a whole file; ' +
+      'an EDIT frame or an Edit call for a change; a Bash call to run something). If you cannot go further, give a final answer that says what is unfinished and why.');
+  }
 }
 
 // A final claim about untested edits becomes the native run of the test

@@ -1239,6 +1239,37 @@ test('a reply that only announces the next step is asked once for the tool', () 
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
 });
 
+test('a long reply that plans more work but requests no tool is asked once for the tool', () => {
+  const tools = ['Read', 'Edit', 'Write', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  const task = {role: 'user', content: 'Implement the sampler in /app/ars.R and test it.'};
+  const ran = [{role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'Rscript -e "source(\'/app/ars.R\'); test()"'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'NORMAL_TEST: FAIL\nEXPONENTIAL_TEST: FAIL'}]}];
+  const working = prepare({tools, messages: [task, ...ran]});
+  // LLAMA_PROD's Terminal-Bench endings on z26 (the test script exits 0 on failure).
+  const pad = ' The means and standard deviations are not the expected values, and the envelope is not used when sampling.'.repeat(4);
+  const shapes = [
+    'The test results indicate that both the normal and exponential tests failed. Let\'s investigate the issue.' + pad,
+    'Both test cases printed nothing.' + pad + '\n\nTo proceed, we would need to generate the correct logic gates and write them to /app/gates.txt.',
+    'The C code is working as expected.\n\nNow, let\'s try to add Python code to the file.\n\nHere\'s an updated version of the file:\n```\n#include <stdio.h>\nint main(void) { return 0; }\n```'
+  ];
+  for (const said of shapes) {
+    assert.throws(() => parseReply(said, working, {matchedTurn: true}), /plans more work .* requests no tool/, said);
+    assert.equal(parseReply(said, working, {matchedTurn: true, finalAttempt: true}).content[0].type, 'text');
+  }
+  assert.throws(() => parseReply(shapes[2], working, {matchedTurn: true}), /code shown in a code block is not applied/);
+  // Outcomes, past-tense reports, and plans before any tool has run are left alone here.
+  for (const said of ['The sampler passes both tests now. Let me know if you want more distributions.' + pad,
+    'To fix this, I edited ars.R to sample from the envelope, and both tests pass.' + pad,
+    'The ars function lets callers pass any log-concave density.' + pad,
+    'Tests passed. Here\'s the fixed code:\n```\nars <- function(n) sample_envelope(n)\n```',
+    'Let\'s summarize: the envelope is now built from tangents, and both tests pass.' + pad]) {
+    assert.equal(parseReply(said, working, {matchedTurn: true}).content[0].text, said);
+  }
+  const fresh = prepare({tools, messages: [{role: 'user', content: 'How would we sample from a log-concave density?'}]});
+  const advice = 'We would use adaptive rejection sampling. To proceed, we need to build an envelope from tangent lines at a few points.';
+  assert.equal(parseReply(advice, fresh, {matchedTurn: true}).content[0].text, advice);
+});
+
 test('a first reply that reports work no tool did is asked to use the tools, without an offer to resend it', () => {
   const tools = ['Read', 'Write', 'Bash', 'Grep'].map(name => ({name, input_schema: {type: 'object'}}));
   const start = prepare({tools, messages: [{role: 'user', content: 'I have a sqlite database in /app/trunc.db that was truncated. Recover the rows into /app/recover.json.'}]});
