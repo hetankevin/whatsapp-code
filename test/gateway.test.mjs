@@ -672,6 +672,17 @@ test('a WRITE frame writes a whole file without JSON escaping, as the reply\'s f
   // A Write call broken by escaping is pointed at the frame.
   assert.throws(() => write('{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"/app/a.py","content":"x = "a"\n"}}]}'), /WRITE path, then the file's lines/);
 });
+test('an image or PDF in a tool result becomes a text note; a user image is still refused', () => {
+  const tools = ['Read', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const image = {type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo='}};
+  const messages = [{role: 'user', content: 'What does the picture show?'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: '/app/code.png'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: [image]}]}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages, tools});
+  assert.match(r.prompt, /\[image\/png omitted: this model receives text only/);
+  assert.doesNotMatch(r.prompt, /iVBORw0KGgo/);
+  assert.throws(() => prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: [image]}], tools}), /Unsupported content type: image/);
+});
 test('a later call missing its type in a tool-call reply is still a call', () => {
   const tools = ['Write', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
   const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Check it'}], tools});

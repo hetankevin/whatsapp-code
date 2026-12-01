@@ -544,11 +544,18 @@ function changedLines(before, after) {
   };
 }
 
-function content(blocks, readIds, snapshots, editedView, notes) {
+function content(blocks, readIds, snapshots, editedView, notes, inToolResult = false) {
   if (typeof blocks === 'string') return blocks;
   if (!Array.isArray(blocks)) throw new GatewayError('Expected text or content blocks.');
   return blocks.map(b => {
     if (b.type === 'text') return { type: 'text', text: b.text };
+    // Z25: Claude Code's Read returns an image or PDF as a media block. The
+    // WhatsApp backends get text only; a note in its place keeps the session
+    // going (Terminal-Bench code-from-image and gcode-to-text ended on a 400).
+    if (inToolResult && ['image', 'document'].includes(b.type)) {
+      const kind = b.source?.media_type ?? (b.type === 'image' ? 'image' : 'document');
+      return {type: 'text', text: `[${kind} omitted: this model receives text only, so the file's content was not sent. Inspect it with command-line tools instead (for example file, strings, or a script that extracts what you need).]`};
+    }
     if (b.type === 'tool_use') {
       const call = {type: b.type, id: b.id, name: b.name, input: b.input};
       const {file_path, old_string, new_string} = b.input ?? {};
@@ -559,7 +566,7 @@ function content(blocks, readIds, snapshots, editedView, notes) {
       return call;
     }
     if (b.type === 'tool_result') {
-      let result = content(b.content ?? '');
+      let result = content(b.content ?? '', undefined, undefined, undefined, undefined, true);
       result = typeof result === 'string' ? readableOutput(result)
         : result.map(block => block.type === 'text' ? {...block, text: readableOutput(block.text)} : block);
       if (!b.is_error && readIds?.has(b.tool_use_id) && !snapshots?.has(b.tool_use_id)) {
