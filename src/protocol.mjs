@@ -253,6 +253,12 @@ const lineEditInputSchema = {
 
 // A short reply that only announces the next step ("Fixing X by Y.").
 const announcedStep = /^(?:(?:Now,? |Next,? )?(?:let me (?!know\b)|I'll now |I will now |now I'll )|(?:Fixing|Applying|Editing|Updating|Patching|Implementing|Modifying|Changing|Adding|Removing|Rewriting|Running|Reading|Inspecting|Searching|Testing)\b)/i;
+// Muse narrates a finding and then the step ("Found it — X. Adding Y."), so
+// the step can be the last sentence rather than the first.
+const lastSentence = text => text.split(/(?<=[.!?])\s+(?=[A-Z\x60])/).at(-1) ?? '';
+// Before any tool use, only an explicit look-first step counts: a plain answer
+// to a question ("Reading it as written, ...") must stay final.
+const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening)\b/i;
 const toolsUnavailableClaim = /not available to (?:this|the) agent|(?:do not|don't|cannot|can't) (?:have )?access (?:to )?(?:the )?(?:tools?|files?|repository|file ?system|checkout)|tools? (?:are|is|were) (?:not available|unavailable)|(?:tools?|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60)[^.\n]{0,80}?\b(?:are|is|were) (?:not available|unavailable|not accessible)|tools? (?:no longer|do not|don't|cannot|can't) (?:reach|access|see)\b/i;
 
 // The same claim with a long checkout path between its parts (sealed feature group, November 30:
@@ -1097,6 +1103,39 @@ const stockAttribution = [
   '</system-reminder>'
 ].join('\n');
 
+// Delta mode (WA_DELTA=1). Each Claude Code session gets its own Meta AI chat,
+// which keeps the conversation on Meta's side, so a later turn only needs what
+// happened since Meta's last reply. A hash chain over the transcript tells the
+// gateway whether a new request still extends what that chat has seen.
+function stable(value) {
+  if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function messageDigest(message) {
+  const blocks = typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content ?? [];
+  // Only what the conversation means is hashed: Claude Code adds fields such
+  // as cache_control to earlier blocks between requests.
+  const parts = blocks.flatMap(block => {
+    if (block.type === 'text') return (block.text ?? '').trim() ? ['t' + block.text.trim()] : [];
+    if (block.type === 'tool_use') return ['u' + block.id + '\0' + block.name + '\0' + stable(block.input)];
+    if (block.type === 'tool_result') {
+      const result = typeof block.content === 'string' ? block.content
+        : stable((block.content ?? []).map(part => part.type === 'text' ? part.text : part.type));
+      return ['r' + block.tool_use_id + (block.is_error ? '!' : '') + '\0' + result];
+    }
+    return [block.type];
+  });
+  return message.role + '\x01' + parts.join('\x02');
+}
+
+export function extendChain(previous, message) {
+  return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message)).digest('hex');
+}
+
 function withoutStockAttribution(messages) {
   return messages.flatMap(message => {
     if (message.role !== 'user' || !Array.isArray(message.content)) return [message];
@@ -1191,6 +1230,11 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     }
     return {role: m.role, content: content(m.content, m.role === 'user' ? readIds : undefined, snapshots, editedView, testNotes)};
   });
+  const chain = [];
+  for (const message of transcript) chain.push(extendChain(chain.at(-1), message));
+  // The full view below may shorten old outputs in place to fit WhatsApp; a
+  // delta shows the newest turns as they are.
+  const rendered = structuredClone(messages);
   const model = body.model ?? 'meta-ai-whatsapp';
   if (choice.type === 'auto' && !editFiles) {
     const verificationMessages = taskIndex < 0 ? [] : transcript.slice(taskIndex)
@@ -1471,6 +1515,52 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     }
   }
   if (prompt.length > maxChars) throw new GatewayError(`Context is ${prompt.length} characters; the configured WhatsApp limit is ${maxChars}. Start a shorter session or reduce tool output. No context was truncated.`, 413);
+  // The delta for a chat that has seen the transcript up to index seen - 1
+  // (Meta's own last reply). That reply is repeated as Claude Code recorded it:
+  // the results below refer to its tool_use ids, which the gateway assigned.
+  // Fixed-file and verification modes build self-contained prompts; they and
+  // text-only requests always send the full view.
+  const deltaPrompt = textOnly || useSnapshot || useVerificationContext || editFiles || choice.type === 'none' ? undefined : seen => {
+    const from = Math.max(0, seen - 1);
+    const outputs = [];
+    const newMessages = rendered.slice(from).map((message, offset) => {
+      if (focusRequest && from + offset === taskIndex) return {role: 'user', content: '[See current_request below.]'};
+      return !Array.isArray(message.content) ? message : {...message, content: message.content.map(block => {
+        if (block.type !== 'tool_result') return block;
+        const blocks = Array.isArray(block.content) ? block.content : [{type: 'text', text: String(block.content ?? '')}];
+        if (blocks.some(part => part.type !== 'text')) return block;
+        const text = blocks.map(part => part.text).join('\n');
+        if (text.length < 300) return block;
+        outputs.push(text);
+        return {...block, content: '[shown above as OUTPUT ' + outputs.length + ']'};
+      })};
+    });
+    const payload = {
+      new_messages: newMessages,
+      ...(choice.type !== 'auto' ? {tool_choice: choice} : {}),
+      failed_tests: testFailures.size ? [...testFailures].slice(-2).map(([command, failure]) => ({command, failure})) : undefined,
+      editable_reads: rangeEnabled ? editableReads : undefined,
+      last_tool_status: latestToolStatus(taskMessages),
+      test_status: testPasses.size ? [...testPasses].join(' and ') + ' already passed in this task, and nothing has changed since, so that result still applies. Run it again only after a change. If the current request is done, give your final answer now.' : undefined,
+      current_request: focusRequest ? rendered[taskIndex].content : undefined
+    };
+    let delta = [
+      'CONTINUE THE TASK IN THIS CHAT. Your earlier messages here hold the system instructions, the tool list and input schemas, the response formats, and the earlier tool results; they all still apply. new_messages lists what happened since: your last reply as Claude Code recorded it, then the results of its tool calls.',
+      unfinishedVerification
+        ? 'The configured test is still failing. Request a tool to investigate or edit the implementation.'
+        : 'Use final text to answer, report a verified outcome, or explain a concrete blocker.',
+      'Request a tool with only {"content":[{"type":"tool_use","name":"EXACT tool name","input":{...}}]}, then wait for its result before reporting the outcome.',
+      ...(rangeEnabled ? ['To edit, send EDIT READ_ID START END_LINE, the replacement lines, and END, outside JSON, with a read_id from editable_reads. For any other file, Read it first.'] : []),
+      ...(testFailures.size ? ['failed_tests holds the latest failure since a possible workspace change. A verified pass requires a later successful test result.'] : [])
+    ].join('\n');
+    if (outputs.length) {
+      delta += '\n\nTOOL OUTPUTS (plain text, referenced from new_messages):\n' +
+        outputs.map((text, index) => '=== OUTPUT ' + (index + 1) + ' ===\n' + text).join('\n') + '\n=== END OF TOOL OUTPUTS ===';
+    }
+    delta += '\nCURRENT REQUEST:\n' + JSON.stringify(payload);
+    // Too long for one message: the caller starts a fresh chat with the trimmed full view.
+    return delta.length <= fit ? delta : undefined;
+  };
   const taskUsedTools = !editFiles && !textOnly && taskIndex >= 0 &&
     taskMessages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
   const unfinished = choice.type === 'auto' && !editFiles && !textOnly && !unfinishedVerification && taskIndex >= 0
@@ -1516,7 +1606,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt};
 }
 
 function hasEarlierAction(prefix) {
@@ -1608,8 +1698,11 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   // step of a task already using tools, the session would stop before that
   // step, often with no change made. Ask once for the tool.
   const said = text.trim();
-  if (!finalAttempt && calls.length === 0 && request.taskUsedTools && request.choice.type === 'auto' && request.validators?.size &&
-      said.length <= 300 && !said.includes('\n\n') && announcedStep.test(said)) {
+  const announces = request.taskUsedTools
+    ? announcedStep.test(said) || announcedStep.test(lastSentence(said))
+    : announcedStep.test(said) && looksFirst.test(said);
+  if (!finalAttempt && calls.length === 0 && request.choice.type === 'auto' && request.validators?.size &&
+      said.length <= 300 && !said.includes('\n\n') && announces) {
     throw repairableError('This reply announces a next step but requests no tool, so Claude Code would end the session before that step. Request the tool for it now (an EDIT frame for an edit), or give a final answer that reports the outcome or a concrete blocker.');
   }
   // One reminder only. A second text reply is accepted as the final answer,
@@ -2088,6 +2181,29 @@ export function streamMessage(message, send) {
   send('message_stop', {type: 'message_stop'});
 }
 
+// Muse replies carry base64 JSON in richResponseMessage.unifiedResponse.data:
+// {response_id, sections: [{view_model: {primitive: {__typename, text}}}]},
+// where each text primitive is markdown (code keeps its fences). Only the
+// text of text primitives is read, in section order.
+function unifiedText(data) {
+  let parsed;
+  try { parsed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { return ''; }
+  const texts = [];
+  const visit = node => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    if (/TextUXPrimitive$/.test(node.__typename ?? '') && typeof node.text === 'string') return void texts.push(node.text);
+    for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
+  };
+  visit(parsed?.sections);
+  const text = texts.join('\n\n');
+  // WhatsApp rewrites Markdown outside code into its own formatting
+  // (/** */ becomes /_* _/, __x__ becomes *x*), which cannot be undone, so
+  // Muse is asked to fence its whole reply. Unwrap that one fence.
+  const whole = /^\s*(\x60{3,})[\w-]*\n([\s\S]*?)\n\1\s*$/.exec(text);
+  return whole && !whole[2].includes(whole[1]) ? whole[2] : text;
+}
+
 // Read only known text fields. Never interpret arbitrary protobuf metadata as model output.
 export function extractText(message, preserveCodeBlock = false) {
   if (!message) return '';
@@ -2097,6 +2213,8 @@ export function extractText(message, preserveCodeBlock = false) {
   if (message.protocolMessage?.editedMessage) return extractText(message.protocolMessage.editedMessage, preserveCodeBlock);
   if (typeof message.conversation === 'string') return message.conversation;
   if (typeof message.extendedTextMessage?.text === 'string') return message.extendedTextMessage.text;
+  const unified = message.richResponseMessage?.unifiedResponse?.data;
+  if (typeof unified === 'string') return unifiedText(unified);
   const parts = message.richResponseMessage?.submessages;
   if (!Array.isArray(parts)) return '';
   const fence = '\x60'.repeat(3);
