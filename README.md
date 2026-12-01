@@ -23,6 +23,18 @@ The transport uses [whatsmeow](https://github.com/tulir/whatsmeow), an **unoffic
 
 All results come from live Claude Code sessions with Meta AI as the only model. Claude Code runs every tool natively. An independent scorer applies the session's diff to a fresh checkout. A pass requires all of the following: the target tests pass, the whole suite has no new failure, no test file is edited, and Claude Code ran the test after its last edit. "Sealed" means the cases were chosen by a fixed rule and never seen while the gateway was built; those numbers are first contact. Every attempt is listed in [docs/ATTEMPTS.md](docs/ATTEMPTS.md); methods and failure analysis are in [docs/EVALUATION.md](docs/EVALUATION.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/evals-benchmarks-dark.svg">
+  <img src="docs/img/evals-benchmarks-light.svg" alt="Pass rate by benchmark on Meta AI's CLIPPY backend: small realistic bug fixes 24/24, multi-module tasks 16/16, sealed ESLint feature commits 9/9, BugsJS dev cases 7/7, long-horizon sessions 6/6, sealed BugsJS bugs 32/36, ESLint feature commits first set 5/8." width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/evals-backends-dark.svg">
+  <img src="docs/img/evals-backends-light.svg" alt="CLIPPY against Meta AI's standard backend: small realistic bug fixes 24/24 against 13/24 (matched), BugsJS dev cases 7/7 against 1/138, held-out BugsJS bugs 32/36 against 0/21." width="100%">
+</picture>
+
+The charts are drawn by `scripts/plot_evals.py` from the numbers in the report.
+
 | Benchmark | What it tests | Result | Revision |
 |---|---|---|---|
 | **BugsJS, sealed bugs** | Real bug fixes in the Express, ESLint and hessian.js repositories (some across two files), judged on the target tests and the whole suite | **10/10** ESLint; **9/9** across three projects; 8/10 ESLint and hessian.js; 5/7 Express | Z5; Z5; Z2; S |
@@ -117,6 +129,16 @@ The device database, gateway token, and pairing page stay in local application s
 | WA_BOT_MODE | unset | Set to think_hard on the server to request Meta AI's think-hard mode (experimental; see the evaluation notes) |
 | WA_REPLY_LOG | unset | Absolute path on the server for a private, owner-only log of Meta AI replies and reply metadata. Contains source and prompts; keep it local. |
 | GO_BINARY | go | Compiler for npm run build |
+
+### The reasoning capability (how the gateway reaches CLIPPY)
+
+Every WhatsApp message to a Meta AI bot can carry bot metadata (`MessageContextInfo.botMetadata`). One part of it, `capabilityMetadata`, lists what the client can display. The transport declares one capability on every message, `RICH_RESPONSE_UR_REASONING` (an enum value of `BotCapabilityMetadata.BotCapabilityType` in whatsmeow's `waAICommon` protobufs). With that capability declared, Meta AI answers from a backend that its reply metadata labels `CLIPPY`. Without it, the backend is labelled `LLAMA_PROD`. On the same gateway and tasks, CLIPPY passed 24 of 24 small realistic bug fixes against LLAMA_PROD's 13 of 24, and BugsJS repository repair went from about 1 percent to most cases (see the charts above).
+
+- **Setting it.** `WA_BOT_CAPS` on the server takes a comma-separated list of capability names; unknown names are ignored. The default is `RICH_RESPONSE_UR_REASONING`. Use `none` to declare nothing and get LLAMA_PROD. The gateway's silence fallback (`WA_FALLBACK`) uses the same switch: when CLIPPY sends nothing for 60 s, the prompt is resent with no capabilities.
+- **Seeing which backend answered.** `WA_REPLY_LOG` records each reply's bot metadata, including the backend label, model metadata and the server-side tools CLIPPY ran. `/health` shows whether the server is currently on the fallback.
+- **Think-hard is a different field.** `WA_BOT_MODE=think_hard` sets `botModeSelectionMetadata` to `THINK_HARD_MODE`. On top of CLIPPY it scored 2 of 6 against 5 of 6 without it, so it stays off.
+- **Muse ignores it.** whatsmeow clears the capability list when it encrypts a message for the Muse bot, so Muse never sees this flag. Muse's replies carry no backend label.
+- **Unofficial and unversioned.** Neither the capability name nor the backend labels are documented by Meta. They come from whatsmeow's protobuf definitions and from observed reply metadata. Meta can change either at any time.
 
 Supported explicit bot addresses are defined by whatsmeow: 1807055946647697@bot (Muse), 867051314767696@bot (Meta AI), and 13135550002@s.whatsapp.net (legacy). An override does not establish account eligibility.
 

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="372" viewBox="0 0 900 372" role="img" aria-label="The backend decides">
+<title>The backend decides</title>
+<desc>Small realistic bug fixes (matched): CLIPPY 24/24, standard 13/24; BugsJS dev cases: CLIPPY 7/7, standard 1/138; Held-out BugsJS bugs: CLIPPY 32/36, standard 0/21</desc>
+<g font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="899" height="371" rx="12" fill="#1a1a19" stroke="rgba(255,255,255,0.10)"/>
+<text x="28.0" y="44.0" font-size="20" font-weight="600" fill="#f0efec" text-anchor="start">The backend decides</text>
+<text x="28.0" y="68.0" font-size="13" font-weight="400" fill="#c3c2b7" text-anchor="start">Same gateway and Claude Code; only the Meta AI backend differs. End-to-end pass rate.</text>
+<rect x="28" y="88" width="12" height="12" rx="3" fill="#3987e5"/>
+<text x="48.0" y="98.5" font-size="12" font-weight="400" fill="#c3c2b7" text-anchor="start">CLIPPY (reasoning backend)</text>
+<rect x="278" y="88" width="12" height="12" rx="3" fill="#d95926"/>
+<text x="298.0" y="98.5" font-size="12" font-weight="400" fill="#c3c2b7" text-anchor="start">LLAMA_PROD (standard backend)</text>
+<line x1="290.0" y1="120" x2="290.0" y2="300" stroke="#383835" stroke-width="1"/>
+<text x="290.0" y="316.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">0%</text>
+<line x1="415.0" y1="120" x2="415.0" y2="300" stroke="#2c2c2a" stroke-width="1"/>
+<text x="415.0" y="316.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">25%</text>
+<line x1="540.0" y1="120" x2="540.0" y2="300" stroke="#2c2c2a" stroke-width="1"/>
+<text x="540.0" y="316.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">50%</text>
+<line x1="665.0" y1="120" x2="665.0" y2="300" stroke="#2c2c2a" stroke-width="1"/>
+<text x="665.0" y="316.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">75%</text>
+<line x1="790.0" y1="120" x2="790.0" y2="300" stroke="#2c2c2a" stroke-width="1"/>
+<text x="790.0" y="316.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">100%</text>
+<text x="274.0" y="151.0" font-size="12" font-weight="400" fill="#c3c2b7" text-anchor="end">Small realistic bug fixes (matched)</text>
+<path d="M290.0,128.0 H786.0 A4,4 0 0 1 790.0,132.0 V142.0 A4,4 0 0 1 786.0,146.0 H290.0 Z" fill="#3987e5"/>
+<text x="798.0" y="141.0" font-size="12" fill="#f0efec"><tspan font-weight="600">100%</tspan><tspan dx="6" fill="#898781" font-size="11">24/24</tspan></text>
+<path d="M290.0,148.0 H556.8 A4,4 0 0 1 560.8,152.0 V162.0 A4,4 0 0 1 556.8,166.0 H290.0 Z" fill="#d95926"/>
+<text x="568.8" y="161.0" font-size="12" fill="#f0efec"><tspan font-weight="600">54%</tspan><tspan dx="6" fill="#898781" font-size="11">13/24</tspan></text>
+<text x="274.0" y="215.0" font-size="12" font-weight="400" fill="#c3c2b7" text-anchor="end">BugsJS dev cases</text>
+<path d="M290.0,192.0 H786.0 A4,4 0 0 1 790.0,196.0 V206.0 A4,4 0 0 1 786.0,210.0 H290.0 Z" fill="#3987e5"/>
+<text x="798.0" y="205.0" font-size="12" fill="#f0efec"><tspan font-weight="600">100%</tspan><tspan dx="6" fill="#898781" font-size="11">7/7</tspan></text>
+<path d="M290.0,212.0 H290.0 A3.6231884057971016,3.6231884057971016 0 0 1 293.6,215.6 V226.4 A3.6231884057971016,3.6231884057971016 0 0 1 290.0,230.0 H290.0 Z" fill="#d95926"/>
+<text x="301.6" y="225.0" font-size="12" fill="#f0efec"><tspan font-weight="600">1%</tspan><tspan dx="6" fill="#898781" font-size="11">1/138</tspan></text>
+<text x="274.0" y="279.0" font-size="12" font-weight="400" fill="#c3c2b7" text-anchor="end">Held-out BugsJS bugs</text>
+<path d="M290.0,256.0 H730.4 A4,4 0 0 1 734.4,260.0 V270.0 A4,4 0 0 1 730.4,274.0 H290.0 Z" fill="#3987e5"/>
+<text x="742.4" y="269.0" font-size="12" fill="#f0efec"><tspan font-weight="600">89%</tspan><tspan dx="6" fill="#898781" font-size="11">32/36</tspan></text>
+<text x="298.0" y="289.0" font-size="12" fill="#f0efec"><tspan font-weight="600">0%</tspan><tspan dx="6" fill="#898781" font-size="11">0/21</tspan></text>
+<text x="28.0" y="352.0" font-size="11" font-weight="400" fill="#898781" text-anchor="start">Only the small-fixes rows are matched (same gateway, alternating runs). The BugsJS rows compare the standard backend on</text>
+<text x="28.0" y="366.0" font-size="11" font-weight="400" fill="#898781" text-anchor="start">earlier gateway revisions with CLIPPY on later ones, and the held-out rows use different bug sets.</text>
+</g>
+</svg>

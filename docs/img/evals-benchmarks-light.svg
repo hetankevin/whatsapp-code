@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" aria-label="Pass rate by benchmark">
+<title>Pass rate by benchmark</title>
+<desc>Small realistic bug fixes: 24/24; Multi-module tasks: 16/16; Sealed ESLint feature commits: 9/9; BugsJS dev cases: 7/7; Long-horizon sessions: 6/6; Sealed BugsJS bugs: 32/36; ESLint feature commits, first set: 5/8</desc>
+<g font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="899" height="429" rx="12" fill="#fcfcfb" stroke="rgba(11,11,11,0.10)"/>
+<text x="28.0" y="44.0" font-size="20" font-weight="600" fill="#0b0b0b" text-anchor="start">Pass rate by benchmark</text>
+<text x="28.0" y="68.0" font-size="13" font-weight="400" fill="#52514e" text-anchor="start">Meta AI (CLIPPY backend) as the model in native Claude Code sessions. End-to-end passes, independent scorer.</text>
+<line x1="72" y1="330.0" x2="876" y2="330.0" stroke="#c3c2b7" stroke-width="1"/>
+<text x="62.0" y="334.0" font-size="11" font-weight="400" fill="#898781" text-anchor="end">0%</text>
+<line x1="72" y1="275.0" x2="876" y2="275.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="62.0" y="279.0" font-size="11" font-weight="400" fill="#898781" text-anchor="end">25%</text>
+<line x1="72" y1="220.0" x2="876" y2="220.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="62.0" y="224.0" font-size="11" font-weight="400" fill="#898781" text-anchor="end">50%</text>
+<line x1="72" y1="165.0" x2="876" y2="165.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="62.0" y="169.0" font-size="11" font-weight="400" fill="#898781" text-anchor="end">75%</text>
+<line x1="72" y1="110.0" x2="876" y2="110.0" stroke="#e1e0d9" stroke-width="1"/>
+<text x="62.0" y="114.0" font-size="11" font-weight="400" fill="#898781" text-anchor="end">100%</text>
+<path d="M117.4,330.0 V114.0 A4,4 0 0 1 121.4,110.0 H137.4 A4,4 0 0 1 141.4,114.0 V330.0 Z" fill="#2a78d6"/>
+<text x="129.4" y="102.0" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">100%</text>
+<text x="129.4" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Small realistic</text>
+<text x="129.4" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">bug fixes</text>
+<text x="129.4" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">24/24</text>
+<path d="M232.3,330.0 V114.0 A4,4 0 0 1 236.3,110.0 H252.3 A4,4 0 0 1 256.3,114.0 V330.0 Z" fill="#2a78d6"/>
+<text x="244.3" y="102.0" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">100%</text>
+<text x="244.3" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Multi-module</text>
+<text x="244.3" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">tasks</text>
+<text x="244.3" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">16/16</text>
+<path d="M347.1,330.0 V114.0 A4,4 0 0 1 351.1,110.0 H367.1 A4,4 0 0 1 371.1,114.0 V330.0 Z" fill="#2a78d6"/>
+<text x="359.1" y="102.0" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">100%</text>
+<text x="359.1" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Sealed ESLint</text>
+<text x="359.1" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">feature commits</text>
+<text x="359.1" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">9/9</text>
+<path d="M462.0,330.0 V114.0 A4,4 0 0 1 466.0,110.0 H482.0 A4,4 0 0 1 486.0,114.0 V330.0 Z" fill="#2a78d6"/>
+<text x="474.0" y="102.0" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">100%</text>
+<text x="474.0" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">BugsJS</text>
+<text x="474.0" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">dev cases</text>
+<text x="474.0" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">7/7</text>
+<path d="M576.9,330.0 V114.0 A4,4 0 0 1 580.9,110.0 H596.9 A4,4 0 0 1 600.9,114.0 V330.0 Z" fill="#2a78d6"/>
+<text x="588.9" y="102.0" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">100%</text>
+<text x="588.9" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Long-horizon</text>
+<text x="588.9" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">sessions</text>
+<text x="588.9" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">6/6</text>
+<path d="M691.7,330.0 V138.4 A4,4 0 0 1 695.7,134.4 H711.7 A4,4 0 0 1 715.7,138.4 V330.0 Z" fill="#2a78d6"/>
+<text x="703.7" y="126.4" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">89%</text>
+<text x="703.7" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">Sealed BugsJS</text>
+<text x="703.7" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">bugs</text>
+<text x="703.7" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">32/36</text>
+<path d="M806.6,330.0 V196.5 A4,4 0 0 1 810.6,192.5 H826.6 A4,4 0 0 1 830.6,196.5 V330.0 Z" fill="#2a78d6"/>
+<text x="818.6" y="184.5" font-size="13" font-weight="600" fill="#0b0b0b" text-anchor="middle">63%</text>
+<text x="818.6" y="352.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">ESLint feature</text>
+<text x="818.6" y="368.0" font-size="12" font-weight="400" fill="#52514e" text-anchor="middle">commits, first set</text>
+<text x="818.6" y="386.0" font-size="11" font-weight="400" fill="#898781" text-anchor="middle">5/8</text>
+</g>
+</svg>
