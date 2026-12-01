@@ -657,8 +657,9 @@ test('recover a complete EDIT frame inside malformed JSON without changing liter
   }
   assert.throws(() => parseReply(wrap(frame.replace('read-x 8 8','read-x 8 9')),request), /disagrees/);
   assert.throws(() => parseReply(wrap(frame.replaceAll(nonce,'1'.repeat(24))),request), /stale request ID/);
-  assert.throws(() => parseReply(wrap(frame.split('\nEND ')[0]),request), /complete protocol/);
-  assert.throws(() => parseReply(wrap(frame).replace('"EditLines"','"Edit"'),request), /complete protocol/);
+  // (Z19 names the unescaped quote in the literal source.)
+  assert.throws(() => parseReply(wrap(frame.split('\nEND ')[0]),request), /complete protocol|unescaped double quotes/);
+  assert.throws(() => parseReply(wrap(frame).replace('"EditLines"','"Edit"'),request), /complete protocol|unescaped double quotes/);
 });
 
 test('a configured test verifies discovered edits without fixed files', async () => {
@@ -1124,7 +1125,7 @@ test('an EDIT after a prose line and fenced JSON after prose are recovered', () 
   const fenced = 'Let us look at the loader.\n\n```json\n{"content":[{"type":"tool_use","name":"Grep","input":{"pattern":"load\\\\("}}]}\n```';
   assert.equal(parseReply(fenced, plain, {matchedTurn: true}).content[0].input.pattern, 'load\\(');
   const fencedBash = 'Run it.\n\n```\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}\n```';
-  assert.throws(() => parseReply(fencedBash, plain, {matchedTurn: true}), /protocol JSON|unknown/);
+  assert.throws(() => parseReply(fencedBash, plain, {matchedTurn: true}), /protocol JSON|unknown|does not exist/);
 });
 
 test('an oversized WhatsApp view omits the oldest tool outputs, not the task or latest result', () => {
@@ -1860,6 +1861,15 @@ test('failing test names are read from mocha, node TAP and pytest output', () =>
   assert.equal(failureReport('passed').failing, null);
 });
 
+test('of two EDIT frames in one fence after prose, the first is the edit', () => {
+  const request = lineEditRequest();
+  const handle = request.editableReads[0].read_id;
+  const fence = '\x60\x60\x60';
+  const text = "Let's edit the file:\n" + fence + '\nEDIT ' + handle + ' 8 8\n  return "new";\nEND\nEDIT ' + handle + ' 9 9\n}\nEND\n' + fence;
+  const {content} = parseReply(text, request, {matchedTurn: true});
+  assert.equal(content.length, 1);
+  assert.equal(content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
+});
 test('a fenced EDIT frame after prose is the reply\'s edit, unless the prose says the work is done', () => {
   const request = lineEditRequest();
   const handle = request.editableReads[0].read_id;

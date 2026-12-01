@@ -553,6 +553,31 @@ test('a closing fence glued to the call line, and code shown before a read-only 
   assert.throws(() => parseReply(shown + 'Run it:\n' + fence + '\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pytest"}}]}\n' + fence, r, {matchedTurn: true}));
   assert.throws(() => parseReply('Edit:\n' + fence + '\nEDIT r1 1 2\nx = 1\nEND\n' + fence + '\nThen:\n' + fence + '\n' + read + '\n' + fence, r, {matchedTurn: true}));
 });
+test('the first call still runs when a reply also holds an EDIT line, a role marker or a stray brace; repairs say what is wrong', () => {
+  const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}}, required: ['file_path'], additionalProperties: false}},
+    {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}},
+    {name: 'Bash', description: 'Bash', input_schema: {type: 'object', properties: {command: {type: 'string'}}, required: ['command'], additionalProperties: false}}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Fix the bug'}], tools});
+  const fence = '\x60\x60\x60';
+  const read = '{"type": "tool_use", "name": "Read", "input": {"file_path": "/testbed/a.py"}}';
+  const grep = '{"type": "tool_use", "name": "Grep", "input": {"pattern": "def f", "path": "/testbed"}}';
+  const names = reply => reply.content.map(block => block.name);
+  // A bare call, then an imagined result, a planned EDIT frame and another call.
+  const planned = 'We need f.\n\n' + fence + '\n' + read + fence + '\n\nAfter reading it we find f at line 3.\n\nEDIT r123 3 4\ndef f(x):\n    return x\nEND\n\n' + fence + '\n' + grep + fence;
+  assert.deepEqual(names(parseReply(planned, r, {matchedTurn: true})), ['Read']);
+  // The chat template's next role marker after the call, then an imagined next turn.
+  assert.deepEqual(names(parseReply(grep + 'assistant\n\n{"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}}', r, {matchedTurn: true})), ['Grep']);
+  // One closing brace too many.
+  assert.deepEqual(names(parseReply('Search:\n' + fence + '\n' + grep.slice(0, -1) + '}}\n' + fence + '\nThen we fix it.', r, {matchedTurn: true})), ['Grep']);
+  // A TOML section shown as code is not JSON, so a read may follow it.
+  assert.deepEqual(names(parseReply('Given:\n' + fence + '\n[tool.pylint.MASTER]\nignore-paths = ["^src/gen/.*$"]\n' + fence + '\nLet us read it:\n' + fence + '\n' + read + '\n' + fence, r, {matchedTurn: true})), ['Read']);
+  // Repairs name the problem.
+  const shown = 'The fix:\n' + fence + '\ndef f(x):\n    return x + 1\n' + fence + '\nTest it:\n' + fence + '\n{"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}}\n' + fence;
+  assert.throws(() => parseReply(shown, r, {matchedTurn: true}), /code you showed in a code block was not applied/);
+  assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Test","input":{"test_command":"pytest"}}]}', r, {matchedTurn: true}),
+    /tool that does not exist \("Test"\)\. The tools are Read, Grep, Bash\. Run commands and tests with Bash/);
+  assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"echo "done""}}]}', r, {matchedTurn: true}), /unescaped double quotes/);
+});
 test('a later call missing its type in a tool-call reply is still a call', () => {
   const tools = ['Write', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
   const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Check it'}], tools});

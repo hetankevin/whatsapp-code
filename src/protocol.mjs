@@ -675,7 +675,11 @@ function firstExplainedEdit(text) {
     const closing = /\r?\n(END(?:[ \t]+[0-9a-f]{24})?)[ \t]*\r?\n[ \t]*\x60{3,}[ \t]*(?=\r?\n|$)/.exec(rest);
     if (closing && !/^[ \t]*\x60{3}/m.test(rest.slice(0, closing.index)) &&
         !ambiguousTail(rest.slice(closing.index + closing[0].length))) {
-      return parseLineFrame(rest.slice(0, closing.index + 1 + closing[1].length).trim());
+      // Z19: of several frames in the fence, only the first runs (the same rule
+      // as for frames outside a fence).
+      const frames = rest.slice(0, closing.index + 1 + closing[1].length).trim();
+      const first = firstEditFrame(frames);
+      return parseLineFrame(first, first !== frames);
     }
   }
   // Recover an ordinary frame announced in prose. Stop at the first END,
@@ -1695,7 +1699,7 @@ function hasEarlierAction(prefix) {
 // an EDIT, REPLACE or FILE frame and not JSON) is removed.
 function withoutIllustrations(prefix) {
   return prefix.replace(/(^|\n)[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g,
-    (block, lead, fence, body) => /^[ \t]*(?:EDIT|REPLACE|FILE)\b|^[ \t]*[{[]|"(?:tool_use|request_id)"|"content"\s*:/m.test(body) ? block : lead);
+    (block, lead, fence, body) => /^[ \t]*(?:EDIT|REPLACE|FILE)\b|^[ \t]*(?:\{|\[[ \t]*(?:[{["\d-]|$))|"(?:tool_use|request_id)"|"content"\s*:/m.test(body) ? block : lead);
 }
 
 function parseReadOnlyEnvelope(text) {
@@ -1719,11 +1723,32 @@ function parseReadOnlyEnvelope(text) {
   }
 }
 
+// A string value of a call field whose first closing quote is followed by
+// neither a separator nor a closer: the string holds an unescaped quote.
+function unescapedQuote(text) {
+  for (const match of text.matchAll(/"(?:replacement_lines|new_string|old_string|content|command|text|pattern)"\s*:\s*\[?\s*"/g)) {
+    let i = match.index + match[0].length;
+    for (; i < text.length; i++) {
+      if (text[i] === '\\') i++;
+      else if (text[i] === '"') break;
+    }
+    if (i < text.length && !/^\s*(?:[,\]}:]|$)/.test(text.slice(i + 1, i + 8))) return true;
+  }
+  return false;
+}
+
 function parseFirstReadOnlyCall(text) {
   // Z16: LLAMA_PROD often ends the JSON line with the closing fence (}]}```) and
   // then keeps writing (SWE-bench, December 1: 6 of 10 sessions failed on it).
   // Markdown closes a fence only on its own line, so move the fence there.
   text = text.replace(/^([ \t]*[{[].*[}\]])\x60{3}[ \t]*$/gm, '$1\n```');
+  // Z19: a reply that also holds an EDIT line reaches here with its bare calls
+  // unwrapped; wrap them the same way (calls inside an array stay as they are).
+  text = envelopBareCalls(text);
+  // Z19: LLAMA_PROD sometimes writes the chat template's next role marker after
+  // a call ("}assistant") and goes on with an imagined next turn. The marker
+  // ends the reply's own turn.
+  text = text.replace(/^([ \t]*[{[].*[}\]])[ \t]*(?:\r?\n[ \t]*)?assistant[ \t]*(?=\r?\n|$)/gm, '$1\n');
   // Prose followed by one fenced JSON envelope: use the envelope.
   // Z16: LLAMA_PROD often shows the change it has in mind as a plain code block
   // and then asks to find or read the code. The shown change was never made, so
@@ -1756,7 +1781,9 @@ function parseFirstReadOnlyCall(text) {
     } catch (error) {
       // Only a broken closing fence may follow the value (}}``` then ```).
       const value = firstJSONValue(candidate);
-      if (!value || !/^[\s\x60]*$/.test(candidate.slice(value.length))) { if (paragraph) throw error; return; }
+      // Z19: or exactly one } too many (LLAMA_PROD's Grep on SWE-bench). Other
+      // extra closers stay damage.
+      if (!value || !/^[\s\x60]*\}?[\s\x60]*$/.test(candidate.slice(value.length))) { if (paragraph) throw error; return; }
       try { reply = parseReadOnlyEnvelope(value); } catch { if (paragraph) throw error; return; }
       // This rescue is for tool calls; a text envelope here stays a protocol error.
       const blocks = Array.isArray(reply) ? reply : reply?.content;
@@ -1765,8 +1792,14 @@ function parseFirstReadOnlyCall(text) {
     if (Array.isArray(reply)) reply = {content: reply};
   }
   if (illustrated) {
-    return Array.isArray(reply?.content) && reply.content.length &&
-      reply.content.every(block => block?.type === 'tool_use' && READ_ONLY_TOOLS.has(block.name)) ? reply : undefined;
+    if (Array.isArray(reply?.content) && reply.content.length &&
+      reply.content.every(block => block?.type === 'tool_use' && READ_ONLY_TOOLS.has(block.name))) return reply;
+    // Z19: say why, instead of the generic protocol error (LLAMA_PROD showed a
+    // change and then ran a test of it, twice in a row, on SWE-bench).
+    if (Array.isArray(reply?.content) && reply.content.some(block => block?.type === 'tool_use')) {
+      throw repairableError('The code you showed in a code block was not applied: no file has changed. To make that change, send it as an EDIT frame (or an Edit call) first. Only Read, Grep or Glob calls can follow code that is only shown.');
+    }
+    return;
   }
   // Prose followed by a text-only envelope is a final answer.
   if (Array.isArray(reply?.content) && reply.content.length &&
@@ -2118,6 +2151,11 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
         throw error;
       }
     }
+    // Z19: say so when a JSON string holds unescaped double quotes (LLAMA_PROD
+    // sent the same broken Edit three times after the generic message).
+    if (unescapedQuote(trimmed)) {
+      throw repairableError('The JSON in the reply is invalid: a string value contains unescaped double quotes. Write each " inside a string as \\", or send an edit as an EDIT frame, which needs no escaping.');
+    }
     throw repairableError('Meta AI did not return complete protocol JSON or a code frame.');
   }
   // The bot may omit the application ID only after WhatsApp has matched the
@@ -2202,7 +2240,15 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
     if (b?.type !== 'tool_use') throw repairableError('Meta AI returned an unknown content block or tool.');
     const lineEdit = hasLineEdit && b.name === 'EditLines';
     const name = lineEdit ? 'Edit' : b.name;
-    if (!request.validators.has(name)) throw repairableError('Meta AI returned an unknown content block or tool.');
+    if (!request.validators.has(name)) {
+      // Z19: name the tool and list the real ones (LLAMA_PROD called "Test",
+      // "Shell" and "Read File" and repeated the call after the generic message).
+      const tools = [...request.validators.keys()].filter(tool => tool !== 'EditLines');
+      throw repairableError(typeof name === 'string' && name && tools.length
+        ? 'Meta AI called a tool that does not exist (' + JSON.stringify(name.slice(0, 40)) + '). The tools are ' +
+          tools.slice(0, 16).join(', ') + '.' + (tools.includes('Bash') ? ' Run commands and tests with Bash.' : '')
+        : 'Meta AI returned an unknown content block or tool.');
+    }
     let input;
     try { input = lineEdit ? resolveLineEdit(b.input, request, finalAttempt) : b.input; }
     catch (error) {
