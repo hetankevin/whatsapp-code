@@ -7,6 +7,8 @@ import path from 'node:path';
 import QRCode from 'qrcode';
 import { extractText, GatewayError, parseReply } from './protocol.mjs';
 
+const MUSE = '1807055946647697@bot';
+
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
   if (!message || typeof message !== 'object' || depth > 4) return null;
@@ -125,8 +127,12 @@ export class WhatsApp {
     }
     if (e.event !== 'message') return;
     const p = this.pending;
+    // Muse answers every prompt as a reply to the chat's root message, not to
+    // the prompt, so its reply cannot be matched by target. Prompts go out one
+    // at a time; take the first reply chain that starts after this send.
+    const museStart = p && this.bot === MUSE && !p.messageIds.size && e.edit === 'first' && !e.edit_target;
     // Match the original sent message; never route another chat/turn into this request.
-    if (!p || (e.target !== p.id && !p.messageIds.has(e.edit_target))) return this.logUnmatched(e);
+    if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) return this.logUnmatched(e);
     p.messageIds.add(e.id);
     clearTimeout(p.quiet);
     if (!p.standard) this.silences = 0;
@@ -231,7 +237,9 @@ export class WhatsApp {
     p.standard = standard;
     const {id} = p;
     clearTimeout(p.quiet);
-    if (this.fallback && !standard) {
+    // Muse has no standard backend to fall back to, and a resend would start a
+    // second reply chain that the next request could take for its own.
+    if (this.fallback && !standard && this.bot !== MUSE) {
       const quiet = () => {
         if (this.pending !== p || p.id !== id || p.messageIds.size) return;
         // Silence during a disconnect says nothing about the backend.

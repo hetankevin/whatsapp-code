@@ -1957,6 +1957,24 @@ export function streamMessage(message, send) {
   send('message_stop', {type: 'message_stop'});
 }
 
+// Muse replies carry base64 JSON in richResponseMessage.unifiedResponse.data:
+// {response_id, sections: [{view_model: {primitive: {__typename, text}}}]},
+// where each text primitive is markdown (code keeps its fences). Only the
+// text of text primitives is read, in section order.
+function unifiedText(data) {
+  let parsed;
+  try { parsed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { return ''; }
+  const texts = [];
+  const visit = node => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    if (/TextUXPrimitive$/.test(node.__typename ?? '') && typeof node.text === 'string') return void texts.push(node.text);
+    for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
+  };
+  visit(parsed?.sections);
+  return texts.join('\n\n');
+}
+
 // Read only known text fields. Never interpret arbitrary protobuf metadata as model output.
 export function extractText(message, preserveCodeBlock = false) {
   if (!message) return '';
@@ -1966,6 +1984,8 @@ export function extractText(message, preserveCodeBlock = false) {
   if (message.protocolMessage?.editedMessage) return extractText(message.protocolMessage.editedMessage, preserveCodeBlock);
   if (typeof message.conversation === 'string') return message.conversation;
   if (typeof message.extendedTextMessage?.text === 'string') return message.extendedTextMessage.text;
+  const unified = message.richResponseMessage?.unifiedResponse?.data;
+  if (typeof unified === 'string') return unifiedText(unified);
   const parts = message.richResponseMessage?.submessages;
   if (!Array.isArray(parts)) return '';
   const fence = '\x60'.repeat(3);

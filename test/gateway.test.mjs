@@ -124,6 +124,30 @@ test('WhatsApp matching rejects late replies and uses final JSON only',async()=>
  await w.event({event:'message',id:'last',edit_target:'first',edit:'last',message:{conversation:text}});
  assert.equal(resolved.content[0].text,'correct');
 });
+test('Muse unified replies are read and matched by the next reply chain',async()=>{
+ const unified=sections=>({richResponseMessage:{messageType:'AI_RICH_RESPONSE_UNIFIED',unifiedResponse:{data:Buffer.from(JSON.stringify({response_id:'r',sections})).toString('base64')}}});
+ const md=text=>({view_model:{__typename:'GenAISingleLayoutViewModel',primitive:{__typename:'GenAIMarkdownTextUXPrimitive',text}}});
+ assert.equal(extractText(unified([md('a'),md('```js\nx\n```')])),'a\n\n```js\nx\n```');
+ assert.equal(extractText(unified([{view_model:{primitive:{__typename:'GenAIImageUXPrimitive',text:'alt'}}}])),'');
+ assert.equal(extractText({richResponseMessage:{unifiedResponse:{data:'not base64 json'}}}),'');
+ const w=Object.create(WhatsApp.prototype); const r=prepare(body()); let resolved=null;
+ w.bot='1807055946647697@bot';
+ w.pending={id:'outbound',request:r,messageIds:new Set(),resolve:x=>{resolved=x},reject:e=>{throw e}};
+ const text=reply(r,[{type:'text',text:'from muse'}]);
+ // Muse's metadata syncs reply to the root as full edits; they are not answers.
+ await w.event({event:'message',id:'sync',target:'root',edit:'full',message:{protocolMessage:{type:'AI_METADATA_OPERATION'}}});
+ assert.equal(w.pending.messageIds.size,0);
+ await w.event({event:'message',id:'chain',target:'root',edit:'first',message:unified([md('{"request_id":')])});
+ await w.event({event:'message',id:'other',target:'root',edit:'first',message:unified([md('late')])});
+ assert.deepEqual([...w.pending.messageIds],['chain']);
+ await w.event({event:'message',id:'end',target:'root',edit:'last',edit_target:'chain',message:{protocolMessage:{editedMessage:unified([md(text)])}}});
+ assert.equal(resolved.content[0].text,'from muse');
+ // Other bots still match by target only.
+ const m=Object.create(WhatsApp.prototype); let got=null; m.bot='867051314767696@bot';
+ m.pending={id:'outbound',request:r,messageIds:new Set(),resolve:x=>{got=x},reject:e=>{throw e}};
+ await m.event({event:'message',id:'chain',target:'root',edit:'first',message:unified([md(text)])});
+ assert.equal(m.pending.messageIds.size,0); assert.equal(got,null);
+});
 test('valid intermediate bot edits never execute before a final edit',async()=>{
  const w=Object.create(WhatsApp.prototype);const r=prepare(body());let resolved=false;
  w.pending={id:'outbound',request:r,messageIds:new Set(),resolve:()=>{resolved=true},reject:e=>{throw e}};
