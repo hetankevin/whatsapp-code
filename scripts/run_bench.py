@@ -30,8 +30,8 @@ HARBOR = EV / 'bench-venv/bin/harbor'
 TOKEN_FILE = Path.home() / 'Library/Application Support/whatsapp-code/gateway-token'
 CLAUDE_VERSION = '2.1.328'
 BOTS = {'llama': '867051314767696@bot', 'clippy': '867051314767696@bot', 'muse': '1807055946647697@bot'}
-TASK_DIRS = {'swe': BENCH / 'tasks/swe-bench-verified', 'tb': BENCH / 'tasks/terminal-bench-cpu-only'}
-SELECTION_KEYS = {'swe': 'swe_bench_verified', 'tb': 'terminal_bench'}
+TASK_DIRS = {'swe': BENCH / 'tasks/swe-bench-verified', 'tb': BENCH / 'tasks/terminal-bench-2-1'}
+SELECTION_KEYS = {'swe': 'swe_bench_verified', 'tb': 'terminal_bench_2_1'}
 # The environment src/launch.mjs gives Claude Code, minus what harbor sets itself
 # (base URL, token, model aliases, nonessential traffic).
 AGENT_ENV = {
@@ -72,9 +72,8 @@ def harbor_command(args, task, job_name):
                '-o', str(args.jobs), '--job-name', job_name, '-n', '1', '-y', '--delete']
     for name, value in AGENT_ENV.items():
         command += ['--ae', f'{name}={value}']
-    if args.bench == 'tb':
-        # Terminal-Bench 4.0 gives agents 8 hours; pre-registration 11 caps it at 1.
-        command += ['--agent-timeout-multiplier', '0.125']
+    # Terminal-Bench 2.1 runs with its own time limits (10 minutes to 3.3 hours),
+    # as its leaderboard requires.
     return command
 
 
