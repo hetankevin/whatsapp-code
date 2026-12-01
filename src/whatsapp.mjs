@@ -5,7 +5,7 @@ import { writeFile, rm } from 'node:fs/promises';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
-import { extendChain, extractText, GatewayError, parseReply } from './protocol.mjs';
+import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } from './protocol.mjs';
 
 const MUSE = '1807055946647697@bot';
 const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.';
@@ -154,6 +154,13 @@ export class WhatsApp {
     p.lastError = null;
     let reply;
     try {
+      // A Muse reply outside a fence can come back with * and _ rewritten
+      // (probed: src/**/*.js arrives as src/_*/_.js); ask once for it fenced.
+      if (final && this.bot === MUSE && p.request.validators?.size && p.repairCount < 1 && mayBeRewritten(e.message)) {
+        const error = new GatewayError('Your reply was not inside one fenced code block, so WhatsApp may have changed its * and _ characters. Send the same reply again, entirely inside one fenced code block (```).', 502);
+        error.repairable = true;
+        throw error;
+      }
       // Meta AI's own error messages are not answers: retry the prompt once.
       if (/^(?:There was a problem generating a response\. Please try again later|Something went wrong\. Please try again)\.?$/.test(text.trim())) {
         const error = new GatewayError('WhatsApp Meta AI could not generate a response. Please retry.', 503);
@@ -304,7 +311,7 @@ export class WhatsApp {
   remember(request, plan, reply) {
     if (plan.owner) {
       this.chat = {owner: plan.owner, seen: request.chain.length + 1,
-        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content}, request.toolDefaults)};
+        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content})};
     }
     return reply;
   }

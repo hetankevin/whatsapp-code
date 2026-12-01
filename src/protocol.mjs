@@ -1036,28 +1036,16 @@ function stable(value) {
   return JSON.stringify(value ?? null);
 }
 
-// Claude Code records a tool call with its schema defaults filled in (Edit
-// gains "replace_all": false), so inputs are compared without values equal to
-// the tool's declared default.
-function withoutDefaults(input, defaults) {
-  if (!defaults || !input || typeof input !== 'object') return input;
-  return Object.fromEntries(Object.entries(input).filter(([key, value]) =>
-    !(key in defaults) || stable(value) !== stable(defaults[key])));
-}
-
-export function toolDefaults(tools) {
-  return Object.fromEntries((tools ?? []).map(tool => [tool.name, Object.fromEntries(
-    Object.entries(tool.input_schema?.properties ?? {}).filter(([, schema]) => schema && 'default' in schema)
-      .map(([key, schema]) => [key, schema.default]))]));
-}
-
-function messageDigest(message, defaults = {}) {
+function messageDigest(message) {
   const blocks = typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content ?? [];
-  // Only what the conversation means is hashed: Claude Code adds fields such
-  // as cache_control to earlier blocks between requests.
+  // Only what identifies the conversation is hashed: Claude Code adds fields
+  // such as cache_control to earlier blocks between requests, and records a
+  // tool call in its own normalized form (schema defaults filled in, a leading
+  // cd into its working directory dropped). The gateway assigns every tool_use
+  // id, so a call is identified by its id and name.
   const parts = blocks.flatMap(block => {
     if (block.type === 'text') return (block.text ?? '').trim() ? ['t' + block.text.trim()] : [];
-    if (block.type === 'tool_use') return ['u' + block.id + '\0' + block.name + '\0' + stable(withoutDefaults(block.input, defaults[block.name]))];
+    if (block.type === 'tool_use') return ['u' + block.id + '\0' + block.name];
     if (block.type === 'tool_result') {
       const result = typeof block.content === 'string' ? block.content
         : stable((block.content ?? []).map(part => part.type === 'text' ? part.text : part.type));
@@ -1068,8 +1056,8 @@ function messageDigest(message, defaults = {}) {
   return message.role + '\x01' + parts.join('\x02');
 }
 
-export function extendChain(previous, message, defaults) {
-  return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message, defaults)).digest('hex');
+export function extendChain(previous, message) {
+  return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message)).digest('hex');
 }
 
 function withoutStockAttribution(messages) {
@@ -1160,9 +1148,8 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     }
     return {role: m.role, content: content(m.content, m.role === 'user' ? readIds : undefined, snapshots, editedView)};
   });
-  const defaults = toolDefaults(tools);
   const chain = [];
-  for (const message of transcript) chain.push(extendChain(chain.at(-1), message, defaults));
+  for (const message of transcript) chain.push(extendChain(chain.at(-1), message));
   // The full view below may shorten old outputs in place to fit WhatsApp; a
   // delta shows the newest turns as they are.
   const rendered = structuredClone(messages);
@@ -1545,7 +1532,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, toolDefaults: defaults, tooLong};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong};
 }
 
 function hasEarlierAction(prefix) {
@@ -2088,8 +2075,33 @@ function unifiedText(data) {
   // WhatsApp rewrites Markdown outside code into its own formatting
   // (/** */ becomes /_* _/, __x__ becomes *x*), which cannot be undone, so
   // Muse is asked to fence its whole reply. Unwrap that one fence.
-  const whole = /^\s*(\x60{3,})[\w-]*\n([\s\S]*?)\n\1\s*$/.exec(text);
-  return whole && !whole[2].includes(whole[1]) ? whole[2] : text;
+  const whole = wholeFence(text);
+  return whole ?? text;
+}
+
+function wholeFence(text) {
+  const match = /^\s*(\x60{3,})[\w-]*\n([\s\S]*?)\n\1\s*$/.exec(text);
+  return match && !match[2].includes(match[1]) ? match[2] : undefined;
+}
+
+// A Muse reply outside a fence that contains * or _ may have been rewritten by
+// WhatsApp's Markdown conversion (its only output characters); undefined for
+// replies that are not Muse's unified format.
+export function mayBeRewritten(message) {
+  const data = (message?.protocolMessage?.editedMessage ?? message)?.richResponseMessage?.unifiedResponse?.data;
+  if (typeof data !== 'string') return undefined;
+  let parsed;
+  try { parsed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { return undefined; }
+  const texts = [];
+  const visit = node => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    if (/TextUXPrimitive$/.test(node.__typename ?? '') && typeof node.text === 'string') return void texts.push(node.text);
+    for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
+  };
+  visit(parsed?.sections);
+  const text = texts.join('\n\n');
+  return wholeFence(text) === undefined && /[*_]/.test(text);
 }
 
 // Read only known text fields. Never interpret arbitrary protobuf metadata as model output.
