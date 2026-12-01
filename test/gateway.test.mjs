@@ -27,7 +27,11 @@ test('native Read ignores a misplaced display label while validating the actual 
  const read=input=>parseReply(reply(r,[{type:'tool_use',name:'Read',input}]),r);
  assert.deepEqual(read({file_path:'example.txt',description:'Inspect the file'}).content[0].input,{file_path:'example.txt'});
  assert.throws(()=>read({file_path:4,description:'Inspect the file'}), /invalid arguments/);
- assert.throws(()=>read({file_path:'example.txt',other:'unsupported'}), /invalid arguments/);
+ assert.throws(()=>read({file_path:'example.txt',other:'unsupported'}), /invalid arguments for Read \(unknown field other\)/);
+ // Read's file named the way Grep and Glob name theirs.
+ assert.deepEqual(read({path:'example.txt'}).content[0].input,{file_path:'example.txt'});
+ assert.throws(()=>read({path:'a.txt',file_path:'b.txt'}), /unknown field path/);
+ assert.throws(()=>read({}), /missing field file_path/);
 });
 test('matched replies can carry a read-only call after an explanation', () => {
  const b=body();

@@ -2202,7 +2202,22 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
         const {description, ...readInput} = input;
         input = readInput;
       }
-      if (!validate(input)) throw repairableError('Meta AI supplied invalid arguments for ' + name + '. Match the tool input schema.');
+      // Z17: LLAMA_PROD names Read's file as Grep and Glob do ("path"), and a
+      // repair that only says "match the schema" brought the same call back
+      // (SWE-bench, December 1). Read has no other path field.
+      if (name === 'Read' && typeof input?.path === 'string' && input.file_path === undefined) {
+        const {path: file_path, ...readInput} = input;
+        input = {file_path, ...readInput};
+      }
+      if (!validate(input)) {
+        // Name what is wrong, so the repair can fix that field.
+        const problems = (validate.errors ?? []).slice(0, 3).map(error =>
+          error.keyword === 'additionalProperties' ? 'unknown field ' + error.params.additionalProperty
+            : error.keyword === 'required' ? 'missing field ' + error.params.missingProperty
+              : (error.instancePath.slice(1) || 'input') + ' ' + error.message);
+        throw repairableError('Meta AI supplied invalid arguments for ' + name +
+          (problems.length ? ' (' + problems.join('; ') + ')' : '') + '. Match the tool input schema.');
+      }
     }
     // Very short targeted reads hide the surrounding function and lead to
     // edits of unseen lines; very long ones force early compaction. Shape native Read
