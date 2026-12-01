@@ -40,6 +40,19 @@ export function botMeta(message, depth = 0) {
   return null;
 }
 
+// Z22: since about 12:15 EST on December 1 Muse runs as an agent ("hatch"). Its
+// reply arrives as a first message and inner edits, with no final edit; the
+// end of its turn is an agent.status event (activity "online") synced to the
+// chat's root message. Returns that activity, or undefined.
+export function museActivity(message) {
+  const data = message?.protocolMessage?.aiMetadataOperation?.hatchMetadataSync?.data;
+  if (typeof data !== 'string') return;
+  try {
+    const event = JSON.parse(Buffer.from(data, 'base64').toString('utf8'))?.payload;
+    return event?.event === 'agent.status' ? event.payload?.activity_code : undefined;
+  } catch { return; }
+}
+
 // Transport send errors that mean the message never left this device.
 const CONNECTION_LOST = /use of closed network connection|failed to write frame|websocket (?:is )?not connected|not connected|broken pipe|connection reset|WhatsApp is not ready/i;
 
@@ -149,6 +162,18 @@ export class WhatsApp {
     const museStart = p && this.bot === MUSE && !p.messageIds.size && e.edit === 'first' && !e.edit_target;
     // Match the original sent message; never route another chat/turn into this request.
     if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) {
+      // Z22: Muse's agent is idle again after its reply: that reply is final.
+      if (p && this.bot === MUSE && p.museLast && museActivity(e.message) === 'online') {
+        this.logUnmatched(e);
+        const last = p.museLast;
+        clearTimeout(p.museDone);
+        p.museDone = setTimeout(() => {
+          if (this.pending === p && p.museLast === last) {
+            this.event({event: 'message', id: last.id + '.final', target: last.target, edit: 'last', edit_target: last.id, message: last.message});
+          }
+        }, this.museSettle ?? 1500);
+        return;
+      }
       // Z20: Muse can start a task of its own instead of replying ("A task is
       // waiting for your review."); the request then timed out with no reply.
       if (p && this.bot === MUSE && p.request.validators?.size &&
@@ -168,7 +193,11 @@ export class WhatsApp {
     // A newer edit supersedes any quiet-period candidate. Explicit first
     // and inner edits are still being composed, so wait for the final event.
     clearTimeout(p.settle);
-    if (['first', 'inner'].includes(e.edit)) return;
+    if (['first', 'inner'].includes(e.edit)) {
+      // Z22: keep Muse's latest text until its agent reports the turn is over.
+      if (this.bot === MUSE) { p.museLast = e; clearTimeout(p.museDone); }
+      return;
+    }
     const text = extractText(e.message, Boolean(p.request.editFiles || p.request.useVerificationContext || p.request.preserveCodeBlocks));
     const final = ['last', 'full'].includes(e.edit);
     if (!text && !final) return;
@@ -284,6 +313,8 @@ export class WhatsApp {
     p.prompt = prompt;
     p.id = '3EB0' + randomBytes(10).toString('hex').toUpperCase();
     p.messageIds.clear();
+    p.museLast = undefined;
+    clearTimeout(p.museDone);
     p.sentAt = Date.now();
     const standard = Date.now() < this.standardUntil;
     p.standard = standard;

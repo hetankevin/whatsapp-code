@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { prepare, parseReply, extractText } from '../src/protocol.mjs';
 import { createGateway } from '../src/server.mjs';
-import { WhatsApp } from '../src/whatsapp.mjs';
+import { WhatsApp, museActivity } from '../src/whatsapp.mjs';
 
 const body = () => ({model:'meta-ai-whatsapp',max_tokens:1024,messages:[{role:'user',content:'Read example.txt'}],tools:[{name:'Read',description:'Read a file',input_schema:{type:'object',properties:{file_path:{type:'string'}},required:['file_path'],additionalProperties:false}}]});
 const reply = (r,content) => JSON.stringify({request_id:r.requestId,content});
@@ -518,6 +518,40 @@ test('an unfenced Muse reply with * or _ is asked for once more inside a fence',
   await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
   await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
   assert.equal(resolved.content[0].input.file_path, 'src/*x*.js');
+});
+test('Muse as an agent: its reply is final when the agent reports it is online again', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:
+    Buffer.from(JSON.stringify({version: 1, type: 'event', payload: {event: 'agent.status', payload: {activity_code: code, is_thread: true}}})).toString('base64')}}}});
+  assert.equal(museActivity(status('online')), 'online');
+  assert.equal(museActivity({conversation: 'online'}), undefined);
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '1807055946647697@bot', museSettle: 0, child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const r = prepare(body()); let resolved = null;
+  w.pending = {id: 'outbound', request: r, messageIds: new Set(), repairCount: 0, resolve: x => {resolved = x}, reject: e => {throw e}};
+  const call = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/x.js'}}]}) + '\n```';
+  // Status events before the reply do not end it; the reply streams as first and inner edits.
+  await w.event({event: 'message', id: 's1', target: 'root', edit: 'full', message: status('working')});
+  await w.event({event: 'message', id: 's2', target: 'root', edit: 'full', message: status('online')});
+  await w.event({event: 'message', id: 'a', target: 'root', edit: 'first', message: unified(call.slice(0, 20))});
+  await w.event({event: 'message', id: 'b', target: 'root', edit: 'inner', edit_target: 'a', message: {protocolMessage: {editedMessage: unified(call)}}});
+  await w.event({event: 'message', id: 's3', target: 'root', edit: 'full', message: status('working')});
+  assert.equal(resolved, null);
+  await w.event({event: 'message', id: 's4', target: 'root', edit: 'full', message: status('online')});
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(resolved?.content[0].input.file_path, 'src/x.js');
+  assert.equal(writes.length, 0);
+  // A newer edit after "online" restarts the wait and is the text used.
+  const r2 = prepare(body()); let second = null;
+  w.museSettle = 20;
+  w.pending = {id: 'o2', request: r2, messageIds: new Set(), repairCount: 0, resolve: x => {second = x}, reject: e => {throw e}};
+  const other = call.replace('src/x.js', 'src/y.js');
+  await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(call)});
+  await w.event({event: 'message', id: 's5', target: 'root', edit: 'full', message: status('online')});
+  await w.event({event: 'message', id: 'd', target: 'root', edit: 'inner', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(other)}}});
+  await w.event({event: 'message', id: 's6', target: 'root', edit: 'full', message: status('online')});
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(second?.content[0].input.file_path, 'src/y.js');
 });
 test('Muse is told its sandbox is not the project, and a task it starts there gets one repair', async () => {
   const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
