@@ -168,8 +168,19 @@ export class WhatsApp {
     const museStart = p && this.bot === MUSE && !p.messageIds.size && e.edit === 'first' && !e.edit_target;
     // Match the original sent message; never route another chat/turn into this request.
     if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) {
+      // Z26: while Muse's agent reports it is working, keep the request open
+      // (up to museMaxWait from the send): on heavy tasks it can work in its own
+      // sandbox for minutes before it answers, and the request used to time out.
+      const activity = this.bot === MUSE ? museActivity(e.message) : undefined;
+      if (p && ['working', 'responding'].includes(activity) && p.sentAt) {
+        const left = p.sentAt + (this.museMaxWait ?? 540000) - Date.now();
+        if (left > 0) {
+          clearTimeout(p.timer);
+          p.timer = setTimeout(() => p.reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)), Math.min(this.timeout ?? 120000, left));
+        }
+      }
       // Z22: Muse's agent is idle again after its reply: that reply is final.
-      if (p && this.bot === MUSE && p.museLast && museActivity(e.message) === 'online') {
+      if (p && this.bot === MUSE && p.museLast && activity === 'online') {
         this.logUnmatched(e);
         const last = p.museLast;
         clearTimeout(p.museDone);
@@ -185,7 +196,7 @@ export class WhatsApp {
       if (p && this.bot === MUSE && p.request.validators?.size &&
           /^\s*A task is waiting for your review\b/i.test(extractText(e.message, true) ?? '')) {
         this.logUnmatched(e);
-        const error = new GatewayError('You started a task in your own environment. It runs on a different computer without this project\'s files, and nothing it does reaches this project. Do not use it: request the listed tools instead (Claude Code runs them on this project\'s machine).', 502);
+        const error = new GatewayError('You started a task in your own environment. It runs on a different computer without this project\'s files, and nothing it does reaches this project. Do not use it: request the listed tools instead (Claude Code runs them on this project\'s machine). If that task already wrote files this project needs, send each one with a Write call (or as WRITE path, then the file in one fenced code block, then END).', 502);
         error.repairable = true;
         p.lastError = error;
         clearTimeout(p.settle);
@@ -223,6 +234,8 @@ export class WhatsApp {
         error.generationFailure = true;
         throw error;
       }
+      // Z26: claims about files made outside this session are checked for Muse.
+      if (this.bot === MUSE) p.request.sandboxBot = true;
       reply = parseReply(text, p.request, {matchedTurn: true, finalAttempt: p.repairCount >= 1,
         botTools: botMeta(e.message)?.infra?.toolsUsed ?? []});
     }
@@ -256,7 +269,7 @@ export class WhatsApp {
     if (!file || !path.isAbsolute(file)) return;
     const record = {time: new Date().toISOString(), unmatched: true, edit: e.edit ?? null, target: e.target ?? null,
       kinds: Object.keys(e.message ?? {}),
-      meta: botMeta(e.message), text: extractText(e.message, true)};
+      meta: botMeta(e.message), ...(museActivity(e.message) ? {activity: museActivity(e.message)} : {}), text: extractText(e.message, true)};
     try { appendFileSync(file, JSON.stringify(record) + '\n', {mode: 0o600}); } catch {}
   }
   resendInterrupted(p) {

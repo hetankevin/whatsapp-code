@@ -187,7 +187,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const backend=new WhatsApp({root,stateDir});
   const snapshotContext = process.env.WA_SNAPSHOT_CONTEXT === '1';
   const server=createGateway({backend,token,snapshotContext,rawPrompts:process.env.WA_EXPERIMENT_RAW==='1',reasoningCue:process.env.WA_REASONING_CUE==='1',reviewAfterPass:process.env.WA_REVIEW_AFTER_PASS==='1',fewShot:process.env.WA_FEWSHOT==='1'});
-  server.requestTimeout=150000;
+  // Z26: Muse's agent can work for several minutes before it answers.
+  server.requestTimeout=600000;
   server.on('error',async e=>{console.error(e.message);await backend.close();process.exit(1);});
   server.listen(port,'127.0.0.1',()=>console.error(`whatsapp-code listening on http://127.0.0.1:${port}`));
   for(const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{server.close();server.closeAllConnections();await backend.close();process.exit(0);});

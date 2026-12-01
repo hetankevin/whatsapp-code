@@ -553,6 +553,43 @@ test('Muse as an agent: its reply is final when the agent reports it is online a
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(second?.content[0].input.file_path, 'src/y.js');
 });
+test('Muse: a working agent keeps the request open, and files claimed from its sandbox are asked for', async () => {
+  const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:
+    Buffer.from(JSON.stringify({version: 1, type: 'event', payload: {event: 'agent.status', payload: {activity_code: code}}})).toString('base64')}}}});
+  const w = Object.create(WhatsApp.prototype);
+  Object.assign(w, {bot: '1807055946647697@bot', timeout: 60, museMaxWait: 400, child: {stdin: {write: () => {}}}});
+  let rejected = null;
+  const p = {id: 'o', request: prepare(body()), messageIds: new Set(), repairCount: 0, sentAt: Date.now(), resolve: () => {}, reject: e => { rejected = e; }};
+  p.timer = setTimeout(() => p.reject(new Error('timed out')), w.timeout);
+  w.pending = p;
+  for (let i = 0; i < 5; i++) {
+    await new Promise(resolve => setTimeout(resolve, 40));
+    await w.event({event: 'message', id: 's' + i, target: 'root', edit: 'full', message: status('working')});
+  }
+  assert.equal(rejected, null, 'still open after 200 ms of a working agent (timeout 60 ms)');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.match(rejected?.message ?? '', /timed out/);
+  clearTimeout(p.timer);
+
+  // A final answer claiming a file no tool in the session wrote.
+  const tools = ['Bash', 'Write'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const messages = [{role: 'user', content: 'Implement /app/pipeline_parallel.py'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'ls /app'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'weights.pt'}]}];
+  const claim = 'Done. /app/pipeline_parallel.py implements train_step_pipeline_afab; I created it and checked it.';
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages, tools});
+  assert.equal(parseReply(claim, r, {matchedTurn: true}).content[0].text, claim, 'other bots: no check');
+  r.sandboxBot = true;
+  assert.throws(() => parseReply(claim, r, {matchedTurn: true}), /Nothing in this session has written \/app\/pipeline_parallel\.py.*Write call/);
+  assert.equal(parseReply(claim, r, {matchedTurn: true, finalAttempt: true}).content[0].text, claim);
+  const written = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, tools, messages: [...messages,
+    {role: 'assistant', content: [{type: 'tool_use', id: 'w1', name: 'Write', input: {file_path: '/app/pipeline_parallel.py', content: 'x = 1\n'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'w1', content: 'File created'}]},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'b2', name: 'Bash', input: {command: 'python3 -c "import pipeline_parallel"'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b2', content: ''}]}]});
+  written.sandboxBot = true;
+  assert.equal(parseReply(claim, written, {matchedTurn: true}).content[0].text, claim);
+});
 test('Muse is told its sandbox is not the project, and a task it starts there gets one repair', async () => {
   const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
   const w = Object.create(WhatsApp.prototype); const writes = [];

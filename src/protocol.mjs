@@ -1653,6 +1653,9 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   // No tool has run anywhere in this session yet (its first request).
   const untouched = !editFiles && !textOnly && taskIndex >= 0 &&
     !transcript.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
+  // Every tool input in the session, for checking claims about files (Z26).
+  const touchedText = transcript.flatMap(message => Array.isArray(message.content)
+    ? message.content.filter(block => block.type === 'tool_use').map(block => JSON.stringify(block.input ?? {})) : []).join('\n');
   const unfinished = choice.type === 'auto' && !editFiles && !textOnly && !unfinishedVerification && taskIndex >= 0
     ? unfinishedWork(taskMessages, Boolean(editOptions.reviewAfterPass), namedTest, baselines) : undefined;
   // The last test command run in this task, and whether the workspace
@@ -1693,7 +1696,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     const first = transcript.find(message => message.role === 'user');
     sessionKey = createHash('sha256').update(JSON.stringify(first?.content ?? '')).digest('hex').slice(0, 32);
   }
-  return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, untouched, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
+  return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, untouched, touchedText, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
     unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong};
@@ -1897,6 +1900,20 @@ function answered(said) {
 const workClaim = /\b(?:I(?:'ve| have)?[ \t]+(?:already[ \t]+)?(?:checked|searched|ran|tested|verified|created|wrote|saved|installed|built|compiled|executed|inspected|listed|confirmed)\b|What I (?:checked|did|ran|found|tried)\b|(?:is|was|were|are|has been|have been)[ \t]+(?:saved|written|created|installed|built|compiled|verified)[ \t]+(?:in|to|at|into|under|against)\b|verified against\b|all (?:\d+ )?(?:tests? |cases? )?pass(?:ing|ed)\b)/i;
 function claimsWork(said) { return workClaim.test(said); }
 
+// Absolute file paths that a sentence says were created or changed, and that no
+// tool input in the session mentions (by path or by file name).
+function sandboxFiles(said, touched) {
+  const missing = new Set();
+  for (const sentence of said.split(/(?<=[.!?])\s+|\n/)) {
+    if (!/\b(?:created|wrote|written|saved|updated|modified|changed|edited|implemented|added|built|installed)\b/i.test(sentence)) continue;
+    for (const [, file] of sentence.matchAll(/(?<![\w/.-])(\/(?:[\w.-]+\/)*[\w-]+\.[A-Za-z0-9]{1,6})(?![\w\/(])/g)) {
+      const name = file.split('/').pop();
+      if (!touched.includes(file) && !touched.includes(name)) missing.add(file);
+    }
+  }
+  return [...missing];
+}
+
 function checkVerificationReply(request, calls, finalAttempt = false, text = '') {
   if (request.unfinishedVerification && calls.length === 0) {
     throw repairableError('The configured test is still failing. Request a tool to investigate or edit the implementation.');
@@ -1920,6 +1937,21 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   if (!finalAttempt && calls.length === 0 && request.untouched && request.choice.type === 'auto' &&
       request.validators?.size && claimsWork(answered(said))) {
     throw repairableError('No tool has run in this task yet, so nothing has been checked, searched, created or tested on this project\'s machine. Anything run in your own sandbox happened on a different computer that does not have this project\'s files. Do the task with the listed tools now (Claude Code runs them on this project\'s machine): reply with the first tool call.');
+  }
+  // Z26: later in a session Muse can still finish a heavy task in its own sandbox
+  // and report the files there as done (Terminal-Bench torch-pipeline-parallelism:
+  // "Done. /app/pipeline_parallel.py implements ..."). A final answer that says
+  // it created or changed a file no tool in this session touched gets one repair
+  // asking for the file itself. Muse only (request.sandboxBot): for other bots the
+  // check would misread compacted or resumed sessions.
+  if (!finalAttempt && calls.length === 0 && request.sandboxBot && request.choice.type === 'auto' &&
+      request.validators?.has('Write')) {
+    const missing = sandboxFiles(answered(said), request.touchedText ?? '');
+    if (missing.length) {
+      throw repairableError('Nothing in this session has written ' + missing.slice(0, 3).join(', ') +
+        ': no tool call here touched ' + (missing.length > 1 ? 'them' : 'it') + ', so a file made in your own sandbox is not on this project\'s machine. ' +
+        'Send ' + (missing.length > 1 ? 'each file' : 'it') + ' now with a Write call (or as WRITE path, then the file in one fenced code block, then END), one file per reply, or request the tool calls that create it here.');
+    }
   }
   // Z15: LLAMA_PROD often answers an issue in prose on a session's first reply, before
   // anything is read (SWE-bench, December 1: 3 of 10 sessions ended that way). In a coding
