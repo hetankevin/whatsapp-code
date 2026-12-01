@@ -458,3 +458,31 @@ test('delta mode: full view first, then only what is new, while one session hold
   assert.equal(writes[5].session, 'session-0001.side');
   assert.equal(w.chat, null);
 });
+test('delta mode: a full view over the limit is refused only when no delta can go instead', async () => {
+  const tool = (name, properties) => ({name, description: name + ' tool', input_schema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false}});
+  const tools = [tool('Read', {file_path: {type: 'string'}}), tool('Bash', {command: {type: 'string'}})];
+  const system = 'SYSTEM PROMPT ' + 'x'.repeat(4000);
+  const metadata = {user_id: JSON.stringify({session_id: 'session-0003'})};
+  const task = {role: 'user', content: 'Explain /p/big.js.'};
+  const w = Object.create(WhatsApp.prototype);
+  const writes = [];
+  Object.assign(w, {delta: true, chat: null, ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const answer = async (request, text) => {
+    const done = w.complete(request);
+    await w.event({event: 'message', id: 'm' + writes.length, target: writes.at(-1).id, edit: 'full', message: {conversation: text}});
+    return done;
+  };
+  const read = await answer(prepare({system, tools, metadata, messages: [task]}, 9000, false, undefined, {delta: true}),
+    JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: '/p/big.js'}}]}));
+  const big = Array.from({length: 240}, (_, i) => `${i + 1}\tconst value${i} = ${i};`).join('\n');
+  const messages = [task, {role: 'assistant', content: read.content}, {role: 'user', content: [{type: 'tool_result', tool_use_id: read.content[0].id, content: big}]}];
+  assert.throws(() => prepare({system, tools, metadata, messages}, 9000), /configured WhatsApp limit/);
+  const second = prepare({system, tools, metadata, messages}, 9000, false, undefined, {delta: true});
+  assert.ok(second.tooLong);
+  await answer(second, 'It defines values.');
+  assert.match(writes[1].prompt, /^CONTINUE THE TASK IN THIS CHAT/);
+  // Another session's oversize full view cannot be sent as a delta.
+  const other = prepare({system, tools, metadata: {user_id: JSON.stringify({session_id: 'session-0004'})}, messages}, 9000, false, undefined, {delta: true});
+  await assert.rejects(w.complete(other), /configured WhatsApp limit/);
+});

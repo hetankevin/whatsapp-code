@@ -133,7 +133,8 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
           requestClass === 'compaction' ? {compactionSummary: true} : {})
         : requestClass && requestClass !== 'main'
           ? prepare(body, maxChars)
-          : prepare(body, maxChars, snapshotContext, editFiles, {...editOptions, ...(reasoningCue ? {reasoningCue} : {}), ...(reviewAfterPass ? {reviewAfterPass} : {}), ...(fewShot ? {fewShot} : {})});
+          : prepare(body, maxChars, snapshotContext, editFiles, {...editOptions, ...(reasoningCue ? {reasoningCue} : {}), ...(reviewAfterPass ? {reviewAfterPass} : {}), ...(fewShot ? {fewShot} : {}),
+            ...(backend.delta ? {delta: true} : {})});
       if (!request.localResult && !backend.ready && !(await backend.waitReady?.())) throw new GatewayError(`WhatsApp unavailable: ${backend.status}`,503);
       const controller = new AbortController();
       if (res.destroyed) return;

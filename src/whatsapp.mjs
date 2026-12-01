@@ -296,6 +296,7 @@ export class WhatsApp {
     }
     // First turn, another session in between, or a transcript that no longer
     // extends what the chat saw (native compaction, a resume): the full view.
+    if (request.tooLong) throw request.tooLong;
     return {prompt: request.prompt, session: null, owner: request.sessionKey, delta: false};
   }
   // After Meta's reply the chat has seen the transcript and that reply,
