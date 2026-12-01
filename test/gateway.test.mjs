@@ -124,6 +124,34 @@ test('WhatsApp matching rejects late replies and uses final JSON only',async()=>
  await w.event({event:'message',id:'last',edit_target:'first',edit:'last',message:{conversation:text}});
  assert.equal(resolved.content[0].text,'correct');
 });
+test('Muse unified replies are read and matched by the next reply chain',async()=>{
+ const unified=sections=>({richResponseMessage:{messageType:'AI_RICH_RESPONSE_UNIFIED',unifiedResponse:{data:Buffer.from(JSON.stringify({response_id:'r',sections})).toString('base64')}}});
+ const md=text=>({view_model:{__typename:'GenAISingleLayoutViewModel',primitive:{__typename:'GenAIMarkdownTextUXPrimitive',text}}});
+ assert.equal(extractText(unified([md('a'),md('```js\nx\n```')])),'a\n\n```js\nx\n```');
+ assert.equal(extractText(unified([{view_model:{primitive:{__typename:'GenAIImageUXPrimitive',text:'alt'}}}])),'');
+ assert.equal(extractText({richResponseMessage:{unifiedResponse:{data:'not base64 json'}}}),'');
+ // A whole-reply fence (asked of Muse so WhatsApp leaves * and _ alone) is unwrapped; partial fences stay.
+ assert.equal(extractText(unified([md('```\nEDIT r1 2 2\nconst a = 2 ** 3; /** x */\n```')])),'EDIT r1 2 2\nconst a = 2 ** 3; /** x */');
+ assert.equal(extractText(unified([md('Done.'),md('```js\nx\n```')])),'Done.\n\n```js\nx\n```');
+ assert.equal(extractText(unified([md('```\na\n```\nb\n```\nc\n```')])),'```\na\n```\nb\n```\nc\n```');
+ const w=Object.create(WhatsApp.prototype); const r=prepare(body()); let resolved=null;
+ w.bot='1807055946647697@bot';
+ w.pending={id:'outbound',request:r,messageIds:new Set(),resolve:x=>{resolved=x},reject:e=>{throw e}};
+ const text=reply(r,[{type:'text',text:'from muse'}]);
+ // Muse's metadata syncs reply to the root as full edits; they are not answers.
+ await w.event({event:'message',id:'sync',target:'root',edit:'full',message:{protocolMessage:{type:'AI_METADATA_OPERATION'}}});
+ assert.equal(w.pending.messageIds.size,0);
+ await w.event({event:'message',id:'chain',target:'root',edit:'first',message:unified([md('{"request_id":')])});
+ await w.event({event:'message',id:'other',target:'root',edit:'first',message:unified([md('late')])});
+ assert.deepEqual([...w.pending.messageIds],['chain']);
+ await w.event({event:'message',id:'end',target:'root',edit:'last',edit_target:'chain',message:{protocolMessage:{editedMessage:unified([md(text)])}}});
+ assert.equal(resolved.content[0].text,'from muse');
+ // Other bots still match by target only.
+ const m=Object.create(WhatsApp.prototype); let got=null; m.bot='867051314767696@bot';
+ m.pending={id:'outbound',request:r,messageIds:new Set(),resolve:x=>{got=x},reject:e=>{throw e}};
+ await m.event({event:'message',id:'chain',target:'root',edit:'first',message:unified([md(text)])});
+ assert.equal(m.pending.messageIds.size,0); assert.equal(got,null);
+});
 test('valid intermediate bot edits never execute before a final edit',async()=>{
  const w=Object.create(WhatsApp.prototype);const r=prepare(body());let resolved=false;
  w.pending={id:'outbound',request:r,messageIds:new Set(),resolve:()=>{resolved=true},reject:e=>{throw e}};
@@ -384,4 +412,95 @@ test('an answer that claims the offered tools are unavailable gets one repair', 
  for (const answer of ['The bug is in lib/a.js; the tests pass now.', 'Added --fix-dry-run in lib/options.js and lib/cli.js; the option is not available in the old API, as documented.']) {
    assert.equal(parseReply(answer, r, {matchedTurn:true, botTools:['content_search']}).content[0].text, answer);
  }
+});
+test('delta mode: full view first, then only what is new, while one session holds the chat', async () => {
+  const tool = (name, properties) => ({name, description: name + ' tool', input_schema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false}});
+  const tools = [tool('Read', {file_path: {type: 'string'}}), tool('Edit', {file_path: {type: 'string'}, old_string: {type: 'string'}, new_string: {type: 'string'}}),
+    tool('Bash', {command: {type: 'string'}})];
+  const system = 'SYSTEM PROMPT ' + 'x'.repeat(4000);
+  const meta = id => ({user_id: JSON.stringify({session_id: id})});
+  const task = {role: 'user', content: 'Fix the bug in /p/a.js and run node --test.'};
+  const w = Object.create(WhatsApp.prototype);
+  const writes = [];
+  Object.assign(w, {delta: true, chat: null, ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const answer = async (request, text) => {
+    const done = w.complete(request);
+    await w.event({event: 'message', id: 'm' + writes.length, target: writes.at(-1).id, edit: 'full', message: {conversation: text}});
+    return done;
+  };
+  // Turn 1: the full view, in the default bot chat (no session tag).
+  const first = prepare({system, tools, metadata: meta('session-0001'), messages: [task]});
+  const read = await answer(first, JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: '/p/a.js'}}]}));
+  assert.equal(writes[0].session, undefined);
+  assert.match(writes[0].prompt, /SYSTEM PROMPT/);
+  // Turn 2: Claude Code adds cache_control to an earlier block; the chain still matches.
+  const result = {role: 'user', content: [{type: 'tool_result', tool_use_id: read.content[0].id, content: '1\tconst a = 1;\n2\texport default a - 2;'}]};
+  // Claude Code also records the call in its own normalized form (here an added schema default).
+  const recorded = read.content.map(block => ({...block, input: {...block.input, limit: 2000}}));
+  const turn2 = [{...task, content: [{type: 'text', text: task.content, cache_control: {type: 'ephemeral'}}]}, {role: 'assistant', content: recorded}, result];
+  const done = await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn2}), 'Done reading.');
+  assert.equal(writes[1].session, undefined);
+  assert.match(writes[1].prompt, /^CONTINUE THE TASK IN THIS CHAT/);
+  assert.doesNotMatch(writes[1].prompt, /SYSTEM PROMPT|input_schema/);
+  assert.match(writes[1].prompt, /export default a - 2/);
+  assert.ok(writes[1].prompt.length < writes[0].prompt.length / 2, `${writes[1].prompt.length} vs ${writes[0].prompt.length}`);
+  // Another Claude Code session in between: it starts with the full view, and so
+  // does the first session's next turn, since the chat no longer continues it.
+  await answer(prepare({system, tools, metadata: meta('session-0002'), messages: [{role: 'user', content: 'Another task.'}]}), 'Other.');
+  assert.match(writes[2].prompt, /SYSTEM PROMPT/);
+  const turn3 = [...turn2, {role: 'assistant', content: done.content}, {role: 'user', content: 'Now run the tests.'}];
+  await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn3}), 'Running.');
+  assert.match(writes[3].prompt, /SYSTEM PROMPT/);
+  // A history that no longer extends what the chat saw (e.g. after native compaction): the full view.
+  await answer(prepare({system, tools, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Summary of earlier work. Continue.'}]}), 'Continuing.');
+  assert.match(writes[4].prompt, /SYSTEM PROMPT/);
+  // Text-only side requests (titles, summaries) go tagged and make the next turn a full view.
+  await answer(prepare({system, tools: [], tool_choice: {type: 'none'}, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Title this.'}]}), 'A title');
+  assert.equal(writes[5].session, 'session-0001.side');
+  assert.equal(w.chat, null);
+});
+test('delta mode: a full view over the limit is refused only when no delta can go instead', async () => {
+  const tool = (name, properties) => ({name, description: name + ' tool', input_schema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false}});
+  const tools = [tool('Read', {file_path: {type: 'string'}}), tool('Bash', {command: {type: 'string'}})];
+  const system = 'SYSTEM PROMPT ' + 'x'.repeat(4000);
+  const metadata = {user_id: JSON.stringify({session_id: 'session-0003'})};
+  const task = {role: 'user', content: 'Explain /p/big.js.'};
+  const w = Object.create(WhatsApp.prototype);
+  const writes = [];
+  Object.assign(w, {delta: true, chat: null, ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const answer = async (request, text) => {
+    const done = w.complete(request);
+    await w.event({event: 'message', id: 'm' + writes.length, target: writes.at(-1).id, edit: 'full', message: {conversation: text}});
+    return done;
+  };
+  const read = await answer(prepare({system, tools, metadata, messages: [task]}, 9000, false, undefined, {delta: true}),
+    JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: '/p/big.js'}}]}));
+  const big = Array.from({length: 240}, (_, i) => `${i + 1}\tconst value${i} = ${i};`).join('\n');
+  const messages = [task, {role: 'assistant', content: read.content}, {role: 'user', content: [{type: 'tool_result', tool_use_id: read.content[0].id, content: big}]}];
+  assert.throws(() => prepare({system, tools, metadata, messages}, 9000), /configured WhatsApp limit/);
+  const second = prepare({system, tools, metadata, messages}, 9000, false, undefined, {delta: true});
+  assert.ok(second.tooLong);
+  await answer(second, 'It defines values.');
+  assert.match(writes[1].prompt, /^CONTINUE THE TASK IN THIS CHAT/);
+  // Another session's oversize full view cannot be sent as a delta.
+  const other = prepare({system, tools, metadata: {user_id: JSON.stringify({session_id: 'session-0004'})}, messages}, 9000, false, undefined, {delta: true});
+  await assert.rejects(w.complete(other), /configured WhatsApp limit/);
+});
+test('an unfenced Muse reply with * or _ is asked for once more inside a fence', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '1807055946647697@bot', child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const r = prepare(body()); let resolved = null;
+  w.pending = {id: 'outbound', request: r, messageIds: new Set(), repairCount: 0, resolve: x => {resolved = x}, reject: e => {throw e}};
+  const call = JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/_x_.js'}}]});
+  await w.event({event: 'message', id: 'a', target: 'root', edit: 'first', message: unified(call)});
+  await w.event({event: 'message', id: 'b', target: 'root', edit: 'last', edit_target: 'a', message: {protocolMessage: {editedMessage: unified(call)}}});
+  assert.equal(resolved, null);
+  assert.equal(writes.length, 1); assert.match(writes[0].prompt, /fenced code block/);
+  const fenced = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/*x*.js'}}]}) + '\n```';
+  await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
+  await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
+  assert.equal(resolved.content[0].input.file_path, 'src/*x*.js');
 });

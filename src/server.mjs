@@ -70,8 +70,11 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
         res.once('close', () => {if (!res.writableEnded) controller.abort();});
         await acquire(controller.signal);
         locked = true;
+        // x-wa-session: send into a named bot chat (probes of Meta AI's chat memory).
+        const botSession = req.headers['x-wa-session'];
+        if (botSession !== undefined && !/^[\w.-]{1,64}$/.test(botSession)) throw new GatewayError('Invalid x-wa-session.');
         const raw = {prompt: body.prompt, textOnly: true, model: 'meta-ai-whatsapp', requestId: randomBytes(12).toString('hex'),
-          validators: new Map(), editableReads: [], maxChars, preserveCodeBlocks: true};
+          validators: new Map(), editableReads: [], maxChars, preserveCodeBlocks: true, ...(botSession ? {botSession} : {})};
         return sendJSON(200, await backend.complete(raw, controller.signal));
       }
       let editFiles;
@@ -130,7 +133,8 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
           requestClass === 'compaction' ? {compactionSummary: true} : {})
         : requestClass && requestClass !== 'main'
           ? prepare(body, maxChars)
-          : prepare(body, maxChars, snapshotContext, editFiles, {...editOptions, ...(reasoningCue ? {reasoningCue} : {}), ...(reviewAfterPass ? {reviewAfterPass} : {}), ...(fewShot ? {fewShot} : {})});
+          : prepare(body, maxChars, snapshotContext, editFiles, {...editOptions, ...(reasoningCue ? {reasoningCue} : {}), ...(reviewAfterPass ? {reviewAfterPass} : {}), ...(fewShot ? {fewShot} : {}),
+            ...(backend.delta ? {delta: true} : {})});
       if (!request.localResult && !backend.ready && !(await backend.waitReady?.())) throw new GatewayError(`WhatsApp unavailable: ${backend.status}`,503);
       const controller = new AbortController();
       if (res.destroyed) return;

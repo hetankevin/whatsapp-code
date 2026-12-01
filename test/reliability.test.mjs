@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadProjectContext } from '../src/project-context.mjs';
 import { prepare, parseReply } from '../src/protocol.mjs';
-import { testCommand, namedTestCommand } from '../src/failed-tests.mjs';
+import { testCommand, namedTestCommand, nameFilter, failureTitles, failureReport } from '../src/failed-tests.mjs';
 import { WhatsApp } from '../src/whatsapp.mjs';
 
 test('project context identifies the real directory and loads only instruction contents', async () => {
@@ -1206,6 +1206,13 @@ test('a reply that only announces the next step is asked once for the tool', () 
   }
   const fresh = prepare({tools, messages: [{role: 'user', content: 'What does writeArray do?'}]});
   assert.equal(parseReply('Reading it as written, writeArray encodes a typed list.', fresh, {matchedTurn: true}).content[0].type, 'text');
+  // Muse's shapes: the step after a finding, and a look-first step before any tool.
+  const found = 'Found it — `--no-color` currently throws as unknown. Adding negation handling, with exact names taking precedence.';
+  assert.throws(() => parseReply(found, working, {matchedTurn: true}), /announces a next step/);
+  const start = prepare({tools, messages: [fix]});
+  const locate = 'Fixing `Router.use()` to flatten nested middleware arrays — first locating the router code.';
+  assert.throws(() => parseReply(locate, start, {matchedTurn: true}), /announces a next step/);
+  assert.equal(parseReply('Fixing it needs the decoder too, so I changed nothing.', start, {matchedTurn: true}).content[0].type, 'text');
   const long = ('Updating notes: ' + 'the encoder writes each element in turn. '.repeat(10)).trim();
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
 });
@@ -1329,6 +1336,24 @@ function taskEditRequest(task, extra = []) {
     {role: 'user', content: [{type: 'tool_result', tool_use_id: 'e1', content: 'updated'}]},
     ...extra]});
 }
+
+test('an EDIT frame sent as the text of a JSON answer is an edit, not a final answer', () => {
+  // Seen live (FEAT-Z7 feat-13ef1c72 attempt 2): the whole frame inside one JSON text block ended the session.
+  const request = taskEditRequest('Return "new".');
+  const frame = 'EDIT ' + request.editableReads[0].read_id + ' 8 8\n  return "new";\nEND';
+  for (const finalAttempt of [false, true]) {
+    const [edit, ...rest] = parseReply(JSON.stringify({content: [{type: 'text', text: frame}]}), request, {matchedTurn: true, finalAttempt}).content;
+    assert.equal(rest.length, 0);
+    assert.equal(edit.name, 'Edit');
+    assert.match(edit.input.old_string, /return "old"/);
+    assert.match(edit.input.new_string, /return "new"/);
+  }
+  // A JSON answer that only mentions an EDIT frame in prose is still an answer.
+  const tools = ['Read', 'Edit', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  const question = prepare({tools, messages: [{role: 'user', content: 'How do I change line 8?'}]});
+  const answer = 'Send an EDIT frame:\nEDIT is followed by the read_id and the line range.';
+  assert.equal(parseReply(JSON.stringify({content: [{type: 'text', text: answer}]}), question, {matchedTurn: true}).content[0].text, answer);
+});
 
 test('a no-op edit after untested edits runs the test the task names', () => {
   const noop = request => 'EDIT ' + request.editableReads[0].read_id + ' 8 8\n  return "old";\nEND';
@@ -1660,4 +1685,140 @@ test('a one-line placeholder over a long range reads those lines instead of edit
   }
   const [edit] = parseReply('EDIT ' + id + ' 3 5\n  done();\nEND', request, {matchedTurn:true}).content;
   assert.equal(edit.name, 'Edit');
+});
+
+// Z8: a name-filtered named test runs unfiltered before the first edit, and
+// a later unfiltered run is judged against that run (Express 23 class; Z6 broke
+// ESLint 10 by chasing failures that predate the change).
+const FILTERED = "node_modules/.bin/_mocha --reporter dot test/app.use.js --grep 'arrays? of middleware'";
+const UNFILTERED = 'node_modules/.bin/_mocha --reporter dot test/app.use.js';
+const mochaOut = (passing, titles) => '  ' + '.'.repeat(passing) + '\n\n  ' + passing + ' passing (20ms)\n' +
+  (titles.length ? '  ' + titles.length + ' failing\n\n' + titles.map((t, i) => '  ' + (i + 1) + ') ' + t + ':\n     Error: boom\n').join('\n') : '');
+function filteredTask(extra = [], task = 'Accept arrays of middleware.\n\nEdit, and then run exactly: ' + FILTERED + '\n') {
+  const tools = ['Read', 'Edit', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  return prepare({tools, messages: [{role: 'user', content: task},
+    {role: 'assistant', content: [{type: 'tool_use', name: 'Read', id: 'read-x', input: {file_path: 'lib/app.js', offset: 7}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'read-x', content: '7\tconst a = 1;\n8\t  return "old";\n9\t}'}]},
+    ...extra]});
+}
+const bashCall = (id, command) => ({role: 'assistant', content: [{type: 'tool_use', name: 'Bash', id, input: {command}}]});
+const bashResult = (id, output, is_error) => ({role: 'user', content: [{type: 'tool_result', tool_use_id: id, content: output, is_error}]});
+const editDone = [{role: 'assistant', content: [{type: 'tool_use', name: 'Edit', id: 'e1', input: {file_path: 'lib/router.js', old_string: 'a', new_string: 'b'}}]},
+  {role: 'user', content: [{type: 'tool_result', tool_use_id: 'e1', content: 'updated'}]}];
+
+test('a filtered named test runs unfiltered once before the first edit', () => {
+  const request = filteredTask();
+  const edit = 'EDIT ' + request.editableReads[0].read_id + ' 8 8\n  return "new";\nEND';
+  const [base, change] = parseReply(edit, request, {matchedTurn: true}).content;
+  assert.deepEqual([base.name, base.input.command, change.name], ['Bash', UNFILTERED, 'Edit']);
+  assert.match(base.id, /^toolu_base_/);
+  assert.equal(parseReply('{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"lib/other.js"}}]}', request, {matchedTurn: true}).content.length, 1);
+  // Not again once it ran, nor after an edit, nor for an unfiltered or unnamed test.
+  const ran = filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(5, ['app neighbour']), true)]);
+  assert.equal(parseReply(edit, ran, {matchedTurn: true}).content[0].name, 'Edit');
+  assert.match(ran.prompt, /before your first edit to record which tests already fail/);
+  assert.equal(parseReply(edit, filteredTask(editDone), {matchedTurn: true}).content[0].name, 'Edit');
+  assert.equal(parseReply(edit, filteredTask([], 'Fix it, then run: ' + UNFILTERED), {matchedTurn: true}).content[0].name, 'Edit');
+  assert.equal(parseReply(edit, filteredTask([], 'Fix it.'), {matchedTurn: true}).content[0].name, 'Edit');
+});
+
+test('after a filtered pass, the unfiltered run is judged against the run before the edit', () => {
+  const before = [bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(5, ['app arrays of middleware', 'app env neighbour']), true)];
+  const passed = [...before, ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false)];
+  // Z13: the final answer stands and the gateway runs the files unfiltered itself; no repair, no extra turn.
+  const asked = filteredTask(passed);
+  for (const finalAttempt of [false, true]) {
+    const [answer, widen, ...rest] = parseReply('Done.', asked, {matchedTurn: true, finalAttempt}).content;
+    assert.deepEqual([answer.text, widen.name, widen.input.command, rest.length], ['Done.', 'Bash', UNFILTERED, 0]);
+    assert.match(widen.id, /^toolu_widen_/);
+  }
+  // Only the failure that predates the edit: finished, and the view says so.
+  const old = filteredTask([...passed, bashCall('t2', UNFILTERED), bashResult('t2', mochaOut(6, ['app env neighbour']), true)]);
+  assert.equal(parseReply('Done.', old, {matchedTurn: true}).content[0].text, 'Done.');
+  assert.match(old.prompt, /1 of these 1 failing tests failed then too; none is new/);
+  // A neighbour the change broke: one reminder, and the view names it.
+  const broke = filteredTask([...passed, bashCall('t3', UNFILTERED), bashResult('t3', mochaOut(5, ['app env neighbour', 'app should reject missing functions']), true)]);
+  assert.throws(() => parseReply('Done.', broke, {matchedTurn: true}), /latest command failed/);
+  assert.match(broke.prompt, /new since then: app should reject missing functions:/);
+});
+
+// Z13: the gateway's own unfiltered run ends the session without another Meta AI turn when it shows
+// nothing new (pre-registration 8: the extra turn is where sessions chased failures that predate the
+// edit); only a new failure goes back to Meta AI.
+test('the gateway judges its own unfiltered run and ends the session unless something is new', () => {
+  const widened = (baseline, output, failed) => filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', baseline, true),
+    ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false),
+    {role: 'assistant', content: [{type: 'text', text: 'Done.'}, {type: 'tool_use', name: 'Bash', id: 'toolu_widen_1', input: {command: UNFILTERED}}]},
+    bashResult('toolu_widen_1', output, failed)]);
+  const text = request => request.localResult?.content?.[0]?.text;
+  // Passing: done.
+  assert.match(text(widened(mochaOut(5, ['app arrays of middleware']), mochaOut(7, []), false)), /also passed without the name filter/);
+  // Only failures from before the first edit: done, and said so.
+  assert.match(text(widened(mochaOut(5, ['app arrays of middleware', 'app env neighbour']), mochaOut(6, ['app env neighbour']), true)),
+    /1 failing test.*failed before this task's first edit too/);
+  // A cut output with no more failures than before: done, with the counts.
+  assert.match(text(widened(cut(mochaOut(132, twelve)), cut(mochaOut(133, twelve.slice(1))), true)), /11 failing \(12 before this task's first edit\).*cannot be matched one by one/s);
+  // A new failure: back to Meta AI, which sees it named.
+  const broke = widened(mochaOut(5, ['app arrays of middleware']), mochaOut(5, ['app should reject missing functions']), true);
+  assert.equal(broke.localResult, undefined);
+  assert.match(broke.prompt, /new since then: app should reject missing functions:/);
+  assert.throws(() => parseReply('Done.', broke, {matchedTurn: true}), /latest command failed/);
+  // More failures than before in a cut output: back to Meta AI too.
+  assert.equal(widened(cut(mochaOut(132, twelve)), cut(mochaOut(130, [...twelve, 'x new one'])), true).localResult, undefined);
+});
+
+test('without a run before the edit, a filtered pass is accepted as before', () => {
+  const request = filteredTask([...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false)]);
+  assert.equal(parseReply('Done.', request, {matchedTurn: true}).content[0].text, 'Done.');
+});
+
+// Z8b (N8 ESLint 10, November 21): Claude Code cut both long outputs to about
+// 10,000 characters, so 8 of 12 failing names were visible before the edit and
+// 8 of 11 after; Z8 called a test that failed before the edit "new".
+const cut = text => {
+  const lines = text.split('\n');
+  const keep = Math.floor(lines.length / 3);
+  return lines.slice(0, keep).join('\n') + '\n\n... [5089 characters truncated] ...\n\n' + lines.slice(-keep).join('\n');
+};
+const twelve = Array.from({length: 12}, (_, i) => 'Config env case ' + (i + 1));
+
+test('a cut test output is compared by counts, never by names', () => {
+  const before = [bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', cut(mochaOut(132, twelve)), true)];
+  const passed = [...before, ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(1, []), false)];
+  const after = filteredTask([...passed, bashCall('t2', UNFILTERED), bashResult('t2', cut(mochaOut(133, twelve.slice(1))), true)]);
+  assert.doesNotMatch(after.prompt, /new since then/);
+  assert.match(after.prompt, /reported 12 failing tests; this run reports 11/);
+  assert.match(after.prompt, /cannot be matched one by one/);
+  // Without a complete comparison the failed run is not treated as a pass.
+  assert.throws(() => parseReply('Done.', after, {matchedTurn: true}), /latest command failed/);
+  // Complete outputs still get the name comparison.
+  const whole = filteredTask([bashCall('toolu_base_1', UNFILTERED), bashResult('toolu_base_1', mochaOut(132, twelve), true),
+    ...editDone, bashCall('t1', FILTERED), bashResult('t1', mochaOut(1, []), false),
+    bashCall('t2', UNFILTERED), bashResult('t2', mochaOut(133, twelve.slice(1)), true)]);
+  assert.match(whole.prompt, /11 of these 11 failing tests failed then too; none is new/);
+  assert.equal(parseReply('Done.', whole, {matchedTurn: true}).content[0].text, 'Done.');
+});
+
+test('after a native compaction the gateway records no new baseline', () => {
+  const summary = 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary: edited lib/config.js.\n\nEdit, and then run exactly: ' + FILTERED + '\n';
+  const request = filteredTask([], summary);
+  const edit = 'EDIT ' + request.editableReads[0].read_id + ' 8 8\n  return "new";\nEND';
+  assert.deepEqual(parseReply(edit, request, {matchedTurn: true}).content.map(block => block.name), ['Edit']);
+  // A test run seen before any visible edit is not a baseline either: earlier edits are hidden.
+  const ran = filteredTask([bashCall('t0', UNFILTERED), bashResult('t0', mochaOut(5, ['app neighbour']), true), ...editDone,
+    bashCall('t1', FILTERED), bashResult('t1', mochaOut(3, []), false)], summary);
+  assert.equal(parseReply('Done.', ran, {matchedTurn: true}).content[0].text, 'Done.');
+});
+
+test('failing test names are read from mocha, node TAP and pytest output', () => {
+  assert.deepEqual(failureTitles(mochaOut(2, ['a b', 'c'])), ['a b:', 'c:']);
+  assert.deepEqual(failureTitles('TAP version 13\nnot ok 1 - adds\nok 2 - b\n# pass 1\n# fail 1\n'), ['adds']);
+  assert.deepEqual(failureTitles('FAILED tests/a.py::test_b - assert 1 == 2\n==== 1 failed, 2 passed in 0.12s ===='), ['tests/a.py::test_b']);
+  assert.deepEqual(nameFilter("node_modules/.bin/_mocha t.js --grep 'a|b' --invert"), {filter: '--grep', unfiltered: 'node_modules/.bin/_mocha t.js'});
+  // Whether every failure the runner counted is named.
+  assert.deepEqual(failureReport(mochaOut(2, ['a b', 'c'])), {titles: ['a b:', 'c:'], failing: 2, complete: true});
+  assert.deepEqual([failureReport(cut(mochaOut(132, twelve))).failing, failureReport(cut(mochaOut(132, twelve))).complete], [12, false]);
+  assert.equal(failureReport('TAP version 13\nnot ok 1 - adds\nok 2 - b\n# pass 1\n# fail 1\n').complete, true);
+  assert.equal(failureReport('FAILED tests/a.py::test_b - x\n==== 1 failed, 1 error, 2 passed in 0.12s ====').complete, false);
+  assert.equal(failureReport('passed').failing, null);
 });

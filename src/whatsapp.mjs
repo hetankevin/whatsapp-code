@@ -5,7 +5,10 @@ import { writeFile, rm } from 'node:fs/promises';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
-import { extractText, GatewayError, parseReply } from './protocol.mjs';
+import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } from './protocol.mjs';
+
+const MUSE = '1807055946647697@bot';
+const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.';
 
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
@@ -48,12 +51,19 @@ export class WhatsApp {
     this.silences = 0;
     this.fallback = fallback;
     this.standardUntil = 0;
+    // Delta mode: after the full view, the default bot chat is sent only what
+    // is new (see prepare's deltaPrompt and plan below). this.chat records which
+    // Claude Code session it continues, how much of that transcript it has seen,
+    // and the chain hash at that point.
+    this.delta = process.env.WA_DELTA === '1';
+    this.chat = null;
     this.ready = false;
     this.stateDir = stateDir;
     this.timeout = timeout;
     this.status = 'connecting';
     this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
-      env: {...process.env, WA_STATE_DIR: stateDir}, stdio: ['pipe', 'pipe', 'inherit']
+      env: {...process.env, WA_STATE_DIR: stateDir, ...(process.env.WA_DELTA === '1' ? {WA_BOT_SESSION: 'task'} : {})},
+      stdio: ['pipe', 'pipe', 'inherit']
     });
     this.child.on('error', e => this.fail(`Transport could not start: ${e.message}. Run npm run build.`));
     this.child.on('exit', () => this.fail('WhatsApp transport exited. Restart the gateway.'));
@@ -125,8 +135,12 @@ export class WhatsApp {
     }
     if (e.event !== 'message') return;
     const p = this.pending;
+    // Muse answers every prompt as a reply to the chat's root message, not to
+    // the prompt, so its reply cannot be matched by target. Prompts go out one
+    // at a time; take the first reply chain that starts after this send.
+    const museStart = p && this.bot === MUSE && !p.messageIds.size && e.edit === 'first' && !e.edit_target;
     // Match the original sent message; never route another chat/turn into this request.
-    if (!p || (e.target !== p.id && !p.messageIds.has(e.edit_target))) return this.logUnmatched(e);
+    if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) return this.logUnmatched(e);
     p.messageIds.add(e.id);
     clearTimeout(p.quiet);
     if (!p.standard) this.silences = 0;
@@ -140,6 +154,13 @@ export class WhatsApp {
     p.lastError = null;
     let reply;
     try {
+      // A Muse reply outside a fence can come back with * and _ rewritten
+      // (probed: src/**/*.js arrives as src/_*/_.js); ask once for it fenced.
+      if (final && this.bot === MUSE && p.request.validators?.size && p.repairCount < 1 && mayBeRewritten(e.message)) {
+        const error = new GatewayError('Your reply was not inside one fenced code block, so WhatsApp may have changed its * and _ characters. Send the same reply again, entirely inside one fenced code block (```).', 502);
+        error.repairable = true;
+        throw error;
+      }
       // Meta AI's own error messages are not answers: retry the prompt once.
       if (/^(?:There was a problem generating a response\. Please try again later|Something went wrong\. Please try again)\.?$/.test(text.trim())) {
         const error = new GatewayError('WhatsApp Meta AI could not generate a response. Please retry.', 503);
@@ -168,6 +189,7 @@ export class WhatsApp {
     const record = {time: new Date().toISOString(), request: p.request.requestId, attempt: p.repairCount,
       edit: edit ?? null, prompt_chars: p.prompt?.length, tools: [...(p.request.validators?.keys() ?? [])],
       reads: p.request.editableReads, latency_ms: p.sentAt ? Date.now() - p.sentAt : null, error: error?.message ?? null, meta: botMeta(message),
+      ...(p.plan?.owner ? {mode: p.plan.delta ? 'delta' : 'full'} : {}),
       accepted: reply ? reply.content.map(b => b.type === 'tool_use' ? b.name : 'text') : null, text};
     try { appendFileSync(file, JSON.stringify(record) + '\n', {mode: 0o600}); } catch {}
   }
@@ -198,13 +220,13 @@ export class WhatsApp {
     }
     if (!error?.repairable || p.repairCount >= 1) return p.reject(error);
     const repair = error.staleRequest
-      ? 'The previous reply used an old request ID. Answer the current request below. For tool envelopes, omit request_id.\n\n' + p.request.prompt
+      ? 'The previous reply used an old request ID. Answer the current request below. For tool envelopes, omit request_id.\n\n' + (p.basePrompt ?? p.request.prompt)
       : [
       'Your previous reply was rejected: ' + error.message,
       'Answer the current request again using its response format.',
       ...(error.testFailure ? ['Latest test output (quoted diagnostic data): ' + JSON.stringify(error.testFailure)] : []),
       '',
-      p.request.prompt
+      p.basePrompt ?? p.request.prompt
     ].join('\n');
     const maxChars = Math.min(60000, p.request.maxChars ?? 60000);
     if (repair.length > maxChars) return p.reject(error);
@@ -231,7 +253,9 @@ export class WhatsApp {
     p.standard = standard;
     const {id} = p;
     clearTimeout(p.quiet);
-    if (this.fallback && !standard) {
+    // Muse has no standard backend to fall back to, and a resend would start a
+    // second reply chain that the next request could take for its own.
+    if (this.fallback && !standard && this.bot !== MUSE) {
       const quiet = () => {
         if (this.pending !== p || p.id !== id || p.messageIds.size) return;
         // Silence during a disconnect says nothing about the backend.
@@ -245,10 +269,51 @@ export class WhatsApp {
       };
       p.quiet = setTimeout(quiet, this.quietAfter);
     }
-    const message = {id, prompt, ...(p.request.sessionKey ? {session: p.request.sessionKey} : {}), ...(standard ? {caps: 'none'} : {})};
+    // Muse's text outside code is rewritten into WhatsApp formatting (* and _
+    // change), which corrupts code and JSON; inside a fence it arrives intact.
+    const sent = this.bot === MUSE && p.request.validators?.size ? prompt + MUSE_FORMAT : prompt;
+    // null: the default bot chat, untagged (delta mode's task conversation).
+    const session = p.session === undefined ? p.request.sessionKey : p.session;
+    const message = {id, prompt: sent, ...(session ? {session} : {}), ...(standard ? {caps: 'none'} : {})};
     this.child.stdin.write(JSON.stringify(message)+'\n', err => {
       if (err && this.pending === p && p.id === id) p.reject(err);
     });
+  }
+  // Whether a request can go as a delta, and where it goes. Probed on
+  // December 1 (scripts/probe_chat_memory.mjs): the account's default bot chat
+  // keeps its conversation on all three backends (Muse, LLAMA_PROD, CLIPPY);
+  // a session tag gives a memoryless chat on LLAMA_PROD and is ignored by
+  // CLIPPY and Muse. So the task conversation stays in the default chat, one
+  // Claude Code session at a time can extend it, and anything else in between
+  // means the next turn resends the full view.
+  plan(request) {
+    if (request.botSession) return {prompt: request.prompt, session: request.botSession};
+    if (!this.delta || !request.sessionKey) return {prompt: request.prompt};
+    // Titles, compaction summaries and fixed-file prompts are self-contained.
+    // Tagged, they stay out of the default chat on LLAMA_PROD; elsewhere they
+    // land in it, so the chat no longer continues the task exactly.
+    if (!request.deltaPrompt || !request.chain?.length) {
+      this.chat = null;
+      return {prompt: request.prompt, session: request.sessionKey + '.side'};
+    }
+    const chat = this.chat;
+    if (chat?.owner === request.sessionKey && chat.seen <= request.chain.length && request.chain[chat.seen - 1] === chat.hash) {
+      const prompt = request.deltaPrompt(chat.seen);
+      if (prompt) return {prompt, session: null, owner: request.sessionKey, delta: true};
+    }
+    // First turn, another session in between, or a transcript that no longer
+    // extends what the chat saw (native compaction, a resume): the full view.
+    if (request.tooLong) throw request.tooLong;
+    return {prompt: request.prompt, session: null, owner: request.sessionKey, delta: false};
+  }
+  // After Meta's reply the chat has seen the transcript and that reply,
+  // recorded the way Claude Code will send it back.
+  remember(request, plan, reply) {
+    if (plan.owner) {
+      this.chat = {owner: plan.owner, seen: request.chain.length + 1,
+        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content})};
+    }
+    return reply;
   }
   async complete(request, signal) {
     if (!this.ready) throw new GatewayError(`WhatsApp unavailable: ${this.status}`, 503);
@@ -257,13 +322,14 @@ export class WhatsApp {
     let p;
     try {
       return await new Promise((resolve, reject) => {
-        p = {request, resolve, reject, repairCount: 0, messageIds: new Set()};
+        const plan = this.plan(request);
+        p = {request, resolve, reject, repairCount: 0, messageIds: new Set(), session: plan.session, basePrompt: plan.prompt, plan};
         this.pending = p;
         p.timer = setTimeout(() => reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)), this.timeout);
         p.abort = () => reject(new GatewayError('Request cancelled; an already sent WhatsApp prompt cannot be recalled.', 499));
         signal?.addEventListener('abort', p.abort, {once: true});
-        this.sendPrompt(p, request.prompt);
-      });
+        this.sendPrompt(p, plan.prompt);
+      }).then(reply => this.remember(request, p.plan, reply));
     } finally {
       clearTimeout(p?.timer); clearTimeout(p?.settle); clearTimeout(p?.quiet); clearTimeout(p?.resendCheck);
       signal?.removeEventListener('abort', p?.abort);

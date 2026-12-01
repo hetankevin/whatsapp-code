@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import Ajv from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { testState, testCommand, namedTestCommand, readableOutput } from './failed-tests.mjs';
+import { testState, testCommand, namedTestCommand, nameFilter, failureReport, readableOutput } from './failed-tests.mjs';
 
 export class GatewayError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -253,6 +253,12 @@ const lineEditInputSchema = {
 
 // A short reply that only announces the next step ("Fixing X by Y.").
 const announcedStep = /^(?:(?:Now,? |Next,? )?(?:let me (?!know\b)|I'll now |I will now |now I'll )|(?:Fixing|Applying|Editing|Updating|Patching|Implementing|Modifying|Changing|Adding|Removing|Rewriting|Running|Reading|Inspecting|Searching|Testing)\b)/i;
+// Muse narrates a finding and then the step ("Found it — X. Adding Y."), so
+// the step can be the last sentence rather than the first.
+const lastSentence = text => text.split(/(?<=[.!?])\s+(?=[A-Z\x60])/).at(-1) ?? '';
+// Before any tool use, only an explicit look-first step counts: a plain answer
+// to a question ("Reading it as written, ...") must stay final.
+const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening)\b/i;
 const toolsUnavailableClaim = /not available to (?:this|the) agent|(?:do not|don't|cannot|can't) (?:have )?access (?:to )?(?:the )?(?:tools?|files?|repository|file ?system|checkout)|tools? (?:are|is|were) (?:not available|unavailable)|(?:tools?|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60)[^.\n]{0,80}?\b(?:are|is|were) (?:not available|unavailable|not accessible)|tools? (?:no longer|do not|don't|cannot|can't) (?:reach|access|see)\b/i;
 
 // The same claim with a long checkout path between its parts (sealed feature group, November 30:
@@ -485,7 +491,7 @@ function changedLines(before, after) {
   };
 }
 
-function content(blocks, readIds, snapshots, editedView) {
+function content(blocks, readIds, snapshots, editedView, notes) {
   if (typeof blocks === 'string') return blocks;
   if (!Array.isArray(blocks)) throw new GatewayError('Expected text or content blocks.');
   return blocks.map(b => {
@@ -508,7 +514,7 @@ function content(blocks, readIds, snapshots, editedView) {
           ? withoutReadLabels(result)
           : result.map(block => block.type === 'text' ? {...block, text: withoutReadLabels(block.text)} : block);
       }
-      const view = !b.is_error && editedView?.(b.tool_use_id);
+      const view = [!b.is_error && editedView?.(b.tool_use_id), notes?.get(b.tool_use_id)].filter(Boolean).join('\n');
       if (view) {
         result = typeof result === 'string' ? result + '\n' + view
           : [...result, {type: 'text', text: view}];
@@ -753,7 +759,7 @@ function latestTaskIndex(messages) {
 
 // Native results show whether the latest command failed, or whether files
 // changed after a failed command without a later run.
-function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined) {
+function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined, baselines = new Map()) {
   const calls = new Map();
   let edited = false;
   let passesAfterEdit = 0;
@@ -761,6 +767,11 @@ function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined
   let editedAfterFailure = false;
   let editedUntested = false;
   let lastFailedTest;
+  // A pass with a name filter checks only the matching tests. When the same
+  // files ran unfiltered before the task's first edit, ask for them again
+  // after the filtered pass, and judge that run against the earlier one.
+  let filteredPass;
+  let unfilteredPass = false;
   let last;
   for (const message of messages) {
     if (!Array.isArray(message.content)) continue;
@@ -771,13 +782,28 @@ function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined
       if (!call) continue;
       last = {name: call.name, failed: Boolean(block.is_error)};
       if (call.name === 'Bash') {
-        if (edited && !last.failed && testCommand(call)) passesAfterEdit++;
+        const test = testCommand(call);
+        if (test && edited) {
+          const filter = nameFilter(test);
+          if (filter && !last.failed && baselines.has(filter.unfiltered)) filteredPass = filter;
+          else if (filteredPass && test === filteredPass.unfiltered) {
+            // The filtered tests passed since the latest edit; failures that
+            // all failed before the first edit too are not this change's.
+            // Only a complete comparison can show that: a cut output may hide a new failure.
+            const now = failureReport(block.content), then = baselines.get(test);
+            if (last.failed && now.complete && then.complete && now.titles.length &&
+                now.titles.every(title => then.titles.includes(title))) last.failed = false;
+            if (!last.failed) unfilteredPass = true;
+          } else if (!filter && !last.failed) unfilteredPass = true;
+        }
+        if (edited && !last.failed && test) passesAfterEdit++;
         failedCommand = last.failed;
         editedAfterFailure = false;
-        const test = testCommand(call);
         if (test) lastFailedTest = last.failed ? {command: call.input.command, description: call.input.description} : undefined;
       } else if (['Edit', 'Write'].includes(call.name) && !block.is_error) {
         edited = true;
+        filteredPass = undefined;
+        unfilteredPass = false;
         if (failedCommand) editedAfterFailure = true;
         else editedUntested = true;
       }
@@ -794,11 +820,70 @@ function unfinishedWork(messages, reviewAfterPass = false, namedTest = undefined
     // When the task names its test, a final claim runs that test instead.
     return namedTest ? {message, rerun: namedTest} : message;
   }
+  if (filteredPass && !unfilteredPass) {
+    return {message: `That test run passed, but only the tests matching ${filteredPass.filter} ran. Run the same test files without the filter (${filteredPass.unfiltered}) to check that the change broke none of their other tests; failures that also happened before your first edit will be marked as such. Then give your final answer.`,
+      rerun: {command: filteredPass.unfiltered, description: 'Run the test files without the name filter'}, widen: true};
+  }
   // Opt-in (WA_REVIEW_AFTER_PASS=1): passing tests can still miss what the task
   // asks for. On the first pass after edits, ask once for a requirements check.
   if (reviewAfterPass && edited && passesAfterEdit === 1 && last?.name === 'Bash' && !last.failed) {
     return 'The test passed. Before you finish, list each requirement and edge case the task states and check the current code against each one. If any is not handled, fix it and run the test again; otherwise give your final answer.';
   }
+}
+
+// Test runs from before the task's first edit, by exact command, with their
+// failing test names; notes that compare later runs of the same command with
+// them; and, when the task names a name-filtered test command whose unfiltered
+// form has not run yet, that run, to add before the first edit. Some suites
+// already fail in a given environment; a session that chases those failures
+// breaks working code (Z6 on ESLint 10), so later failures are told apart.
+// Claude Code starts the transcript after a native compaction with this text.
+const continuedSession = message => message.role === 'user' && (typeof message.content === 'string' ? [message.content]
+  : Array.isArray(message.content) ? message.content.filter(block => block.type === 'text').map(block => block.text) : [])
+  .some(text => text.startsWith('This session is being continued from a previous conversation'));
+
+function filteredBaseline(messages, namedTest, validators) {
+  const calls = new Map(), baselines = new Map(), notes = new Map(), later = [];
+  // After a native compaction the summary can hide earlier edits, so only the
+  // gateway's own run is known to come before the first edit, and no new one starts.
+  const compacted = messages.some(continuedSession);
+  let edited = false;
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const block of message.content) {
+      if (block.type === 'tool_use') calls.set(block.id, block);
+      if (block.type !== 'tool_result') continue;
+      const call = calls.get(block.tool_use_id);
+      if (!call) continue;
+      if (['Edit', 'Write'].includes(call.name) && !block.is_error) edited = true;
+      const test = call.name === 'Bash' ? testCommand(call) : null;
+      if (!test) continue;
+      if (!edited && (!compacted || call.id?.startsWith('toolu_base_'))) {
+        baselines.set(test, failureReport(block.content));
+        if (call.id?.startsWith('toolu_base_')) {
+          notes.set(call.id, 'The gateway ran this before your first edit to record which tests already fail; it shows the code before your changes.');
+        }
+      } else if (block.is_error && baselines.has(test)) later.push({id: call.id, test, block});
+    }
+  }
+  for (const {id, test, block} of later) {
+    const now = failureReport(block.content), then = baselines.get(test);
+    if (now.complete && then.complete) {
+      const titles = now.titles;
+      if (!titles.length) continue;
+      const fresh = titles.filter(title => !then.titles.includes(title));
+      notes.set(id, `Compared with the same command before this task's first edit: ${titles.length - fresh.length} of these ${titles.length} failing tests failed then too` +
+        (fresh.length ? `; new since then: ${fresh.slice(0, 10).join('; ')}` : '; none is new') + '.');
+    } else if (now.failing !== null && then.failing !== null) {
+      // Names are missing from a cut output; matching them would call old failures new.
+      notes.set(id, `Before this task's first edit the same command reported ${then.failing} failing tests; this run reports ${now.failing}. ` +
+        'Claude Code shortened at least one of the two outputs, so the failing tests cannot be matched one by one.');
+    }
+  }
+  const filter = namedTest && nameFilter(namedTest.command);
+  const run = filter && {command: filter.unfiltered, description: 'Record which tests fail before the first edit'};
+  const baselineRun = run && !edited && !compacted && !baselines.has(filter.unfiltered) && validators.get('Bash')?.(run) ? run : undefined;
+  return {baselines, baselineRun, notes};
 }
 
 function latestToolStatus(messages, configuredCommand) {
@@ -1018,6 +1103,42 @@ const stockAttribution = [
   '</system-reminder>'
 ].join('\n');
 
+// Delta mode (WA_DELTA=1). Each Claude Code session gets its own Meta AI chat,
+// which keeps the conversation on Meta's side, so a later turn only needs what
+// happened since Meta's last reply. A hash chain over the transcript tells the
+// gateway whether a new request still extends what that chat has seen.
+function stable(value) {
+  if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function messageDigest(message) {
+  const blocks = typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content ?? [];
+  // Only what identifies the conversation is hashed: Claude Code adds fields
+  // such as cache_control to earlier blocks between requests, and records a
+  // tool call in its own normalized form (schema defaults filled in, a leading
+  // cd into its working directory dropped). The gateway assigns every tool_use
+  // id, so a call is identified by its id and name.
+  const parts = blocks.flatMap(block => {
+    if (block.type === 'text') return (block.text ?? '').trim() ? ['t' + block.text.trim()] : [];
+    if (block.type === 'tool_use') return ['u' + block.id + '\0' + block.name];
+    if (block.type === 'tool_result') {
+      const result = typeof block.content === 'string' ? block.content
+        : stable((block.content ?? []).map(part => part.type === 'text' ? part.text : part.type));
+      return ['r' + block.tool_use_id + (block.is_error ? '!' : '') + '\0' + result];
+    }
+    return [block.type];
+  });
+  return message.role + '\x01' + parts.join('\x02');
+}
+
+export function extendChain(previous, message) {
+  return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message)).digest('hex');
+}
+
 function withoutStockAttribution(messages) {
   return messages.flatMap(message => {
     if (message.role !== 'user' || !Array.isArray(message.content)) return [message];
@@ -1058,6 +1179,12 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   // Use the usual context when there is no standalone user task to anchor the snapshot.
   const useSnapshot = Boolean(snapshotContext || editFiles) && taskIndex >= 0;
   const taskMessages = taskIndex >= 0 ? transcript.slice(taskIndex) : transcript;
+  // The test command the task's own request names, if any ("then run: npm test").
+  const taskText = taskIndex >= 0 ? (typeof transcript[taskIndex].content === 'string' ? transcript[taskIndex].content
+    : transcript[taskIndex].content.filter(block => block.type === 'text').map(block => block.text).join('\n')) : '';
+  const named = namedTestCommand(taskText);
+  const namedTest = named ? {command: named} : undefined;
+  const {baselines, baselineRun, notes: testNotes} = filteredBaseline(taskMessages, namedTest, validators);
   const readMessages = useSnapshot || editOptions.command ? taskMessages : transcript;
   const reads = rangeEnabled ? trackReads(readMessages, Boolean(editOptions.command && !editFiles && !useSnapshot),
     !editOptions.command && !editFiles && !useSnapshot) : new Map();
@@ -1104,13 +1231,18 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
         if (block.type === 'tool_use' && block.name === 'Read') readIds.add(block.id);
       }
     }
-    return {role: m.role, content: content(m.content, m.role === 'user' ? readIds : undefined, snapshots, editedView)};
+    return {role: m.role, content: content(m.content, m.role === 'user' ? readIds : undefined, snapshots, editedView, testNotes)};
   });
+  const chain = [];
+  for (const message of transcript) chain.push(extendChain(chain.at(-1), message));
+  // The full view below may shorten old outputs in place to fit WhatsApp; a
+  // delta shows the newest turns as they are.
+  const rendered = structuredClone(messages);
   const model = body.model ?? 'meta-ai-whatsapp';
   if (choice.type === 'auto' && !editFiles) {
     const verificationMessages = taskIndex < 0 ? [] : transcript.slice(taskIndex)
       .filter(message => message.role !== 'system');
-    const localResult = retryEmptyGrep(transcript, validators.get('Grep'), model) ??
+    const localResult = widenedVerdict(taskMessages, baselines, model) ?? retryEmptyGrep(transcript, validators.get('Grep'), model) ??
       verifyDiscoveredEdits(verificationMessages, validators, model, editOptions.command) ??
       (editOptions.command && readFailedTestFrames(verificationMessages, validators.get('Read'), model,
         choice.disable_parallel_tool_use, editOptions));
@@ -1385,16 +1517,60 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
       prompt = build();
     }
   }
-  if (prompt.length > maxChars) throw new GatewayError(`Context is ${prompt.length} characters; the configured WhatsApp limit is ${maxChars}. Start a shorter session or reduce tool output. No context was truncated.`, 413);
+  // The delta for a chat that has seen the transcript up to index seen - 1
+  // (Meta's own last reply). That reply is repeated as Claude Code recorded it:
+  // the results below refer to its tool_use ids, which the gateway assigned.
+  // Fixed-file and verification modes build self-contained prompts; they and
+  // text-only requests always send the full view.
+  const deltaPrompt = textOnly || useSnapshot || useVerificationContext || editFiles || choice.type === 'none' ? undefined : seen => {
+    const from = Math.max(0, seen - 1);
+    const outputs = [];
+    const newMessages = rendered.slice(from).map((message, offset) => {
+      if (focusRequest && from + offset === taskIndex) return {role: 'user', content: '[See current_request below.]'};
+      return !Array.isArray(message.content) ? message : {...message, content: message.content.map(block => {
+        if (block.type !== 'tool_result') return block;
+        const blocks = Array.isArray(block.content) ? block.content : [{type: 'text', text: String(block.content ?? '')}];
+        if (blocks.some(part => part.type !== 'text')) return block;
+        const text = blocks.map(part => part.text).join('\n');
+        if (text.length < 300) return block;
+        outputs.push(text);
+        return {...block, content: '[shown above as OUTPUT ' + outputs.length + ']'};
+      })};
+    });
+    const payload = {
+      new_messages: newMessages,
+      ...(choice.type !== 'auto' ? {tool_choice: choice} : {}),
+      failed_tests: testFailures.size ? [...testFailures].slice(-2).map(([command, failure]) => ({command, failure})) : undefined,
+      editable_reads: rangeEnabled ? editableReads : undefined,
+      last_tool_status: latestToolStatus(taskMessages),
+      test_status: testPasses.size ? [...testPasses].join(' and ') + ' already passed in this task, and nothing has changed since, so that result still applies. Run it again only after a change. If the current request is done, give your final answer now.' : undefined,
+      current_request: focusRequest ? rendered[taskIndex].content : undefined
+    };
+    let delta = [
+      'CONTINUE THE TASK IN THIS CHAT. Your earlier messages here hold the system instructions, the tool list and input schemas, the response formats, and the earlier tool results; they all still apply. new_messages lists what happened since: your last reply as Claude Code recorded it, then the results of its tool calls.',
+      unfinishedVerification
+        ? 'The configured test is still failing. Request a tool to investigate or edit the implementation.'
+        : 'Use final text to answer, report a verified outcome, or explain a concrete blocker.',
+      'Request a tool with only {"content":[{"type":"tool_use","name":"EXACT tool name","input":{...}}]}, then wait for its result before reporting the outcome.',
+      ...(rangeEnabled ? ['To edit, send EDIT READ_ID START END_LINE, the replacement lines, and END, outside JSON, with a read_id from editable_reads. For any other file, Read it first.'] : []),
+      ...(testFailures.size ? ['failed_tests holds the latest failure since a possible workspace change. A verified pass requires a later successful test result.'] : [])
+    ].join('\n');
+    if (outputs.length) {
+      delta += '\n\nTOOL OUTPUTS (plain text, referenced from new_messages):\n' +
+        outputs.map((text, index) => '=== OUTPUT ' + (index + 1) + ' ===\n' + text).join('\n') + '\n=== END OF TOOL OUTPUTS ===';
+    }
+    delta += '\nCURRENT REQUEST:\n' + JSON.stringify(payload);
+    // Too long for one message: the caller sends the trimmed full view instead.
+    return delta.length <= fit ? delta : undefined;
+  };
+  // A full view over the limit is fatal unless delta mode can send only what is
+  // new; the backend then refuses only if it needs the full view after all.
+  const tooLong = prompt.length > maxChars ? new GatewayError(`Context is ${prompt.length} characters; the configured WhatsApp limit is ${maxChars}. Start a shorter session or reduce tool output. No context was truncated.`, 413) : undefined;
+  if (tooLong && !(editOptions.delta && deltaPrompt)) throw tooLong;
   const taskUsedTools = !editFiles && !textOnly && taskIndex >= 0 &&
     taskMessages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
-  // The test command the task's own request names, if any ("then run: npm test").
-  const taskText = taskIndex >= 0 ? (typeof transcript[taskIndex].content === 'string' ? transcript[taskIndex].content
-    : transcript[taskIndex].content.filter(block => block.type === 'text').map(block => block.text).join('\n')) : '';
-  const named = namedTestCommand(taskText);
-  const namedTest = named ? {command: named} : undefined;
   const unfinished = choice.type === 'auto' && !editFiles && !textOnly && !unfinishedVerification && taskIndex >= 0
-    ? unfinishedWork(taskMessages, Boolean(editOptions.reviewAfterPass), namedTest) : undefined;
+    ? unfinishedWork(taskMessages, Boolean(editOptions.reviewAfterPass), namedTest, baselines) : undefined;
   // The last test command run in this task, and whether the workspace
   // changed after it (a successful Edit or Write).
   let lastTest, changedSinceTest = false;
@@ -1434,9 +1610,9 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     sessionKey = createHash('sha256').update(JSON.stringify(first?.content ?? '')).digest('hex').slice(0, 32);
   }
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
-    lastTest, changedSinceTest, namedTest, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
+    lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong};
 }
 
 function hasEarlierAction(prefix) {
@@ -1528,24 +1704,59 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   // step of a task already using tools, the session would stop before that
   // step, often with no change made. Ask once for the tool.
   const said = text.trim();
-  if (!finalAttempt && calls.length === 0 && request.taskUsedTools && request.choice.type === 'auto' && request.validators?.size &&
-      said.length <= 300 && !said.includes('\n\n') && announcedStep.test(said)) {
+  const announces = request.taskUsedTools
+    ? announcedStep.test(said) || announcedStep.test(lastSentence(said))
+    : announcedStep.test(said) && looksFirst.test(said);
+  if (!finalAttempt && calls.length === 0 && request.choice.type === 'auto' && request.validators?.size &&
+      said.length <= 300 && !said.includes('\n\n') && announces) {
     throw repairableError('This reply announces a next step but requests no tool, so Claude Code would end the session before that step. Request the tool for it now (an EDIT frame for an edit), or give a final answer that reports the outcome or a concrete blocker.');
   }
   // One reminder only. A second text reply is accepted as the final answer,
   // except that untested edits after a failing test run that same test.
   const unfinished = typeof request.unfinished === 'object' ? request.unfinished.message : request.unfinished;
-  if (unfinished && calls.length === 0 && !finalAttempt) throw repairableError(unfinished);
+  // After a filtered pass the gateway runs the files unfiltered itself (rerunInsteadOfClaim) rather than asking.
+  if (unfinished && calls.length === 0 && !finalAttempt && !request.unfinished?.widen) throw repairableError(unfinished);
 }
 
 // A final claim about untested edits becomes the native run of the test
 // that last failed in this task. Claude Code applies its Bash permissions.
-function rerunInsteadOfClaim(request, calls, finalAttempt, usage) {
+function rerunInsteadOfClaim(request, calls, finalAttempt, usage, answer = []) {
   const rerun = typeof request.unfinished === 'object' ? request.unfinished.rerun : undefined;
-  if (!rerun || calls.length || !finalAttempt) return;
+  const widen = Boolean(request.unfinished?.widen);
+  if (!rerun || calls.length || !(finalAttempt || widen)) return;
   const input = {command: rerun.command, ...(typeof rerun.description === 'string' ? {description: rerun.description} : {})};
   if (!request.validators.get('Bash')?.(input)) return;
-  return assistantMessage(request.model, [{type: 'tool_use', id: 'toolu_rerun_' + randomBytes(12).toString('hex'), name: 'Bash', input}], usage);
+  // Z13: keep the answer and run the files unfiltered after it; widenedVerdict() judges the result.
+  return assistantMessage(request.model, [...(widen ? answer : []),
+    {type: 'tool_use', id: (widen ? 'toolu_widen_' : 'toolu_rerun_') + randomBytes(12).toString('hex'), name: 'Bash', input}], usage);
+}
+
+// The gateway's own unfiltered run after a filtered pass (toolu_widen_). Passing, or failing only where
+// the run before the first edit failed too (complete comparison), or a cut output with no more failures
+// than then: end the session with that note, without another Meta AI turn (pre-registration 8: the extra
+// turn is where sessions chased failures that predate the edit). Anything else goes back to Meta AI.
+function widenedVerdict(messages, baselines, model) {
+  const last = messages.at(-1), previous = messages.at(-2);
+  if (last?.role !== 'user' || !Array.isArray(last.content) || previous?.role !== 'assistant' || !Array.isArray(previous.content)) return;
+  const call = previous.content.find(block => block.type === 'tool_use' && block.id?.startsWith('toolu_widen_'));
+  const result = call && last.content.find(block => block.type === 'tool_result' && block.tool_use_id === call.id);
+  if (!result) return;
+  const command = call.input?.command;
+  const say = text => assistantMessage(model, [{type: 'text', text}]);
+  if (!result.is_error) return say(`The same test files also passed without the name filter (${command}).`);
+  const now = failureReport(result.content), then = baselines.get(command);
+  if (!then || now.failing === null || then.failing === null) return;
+  if (now.complete && then.complete) {
+    if (now.titles.length && now.titles.every(title => then.titles.includes(title))) {
+      return say(`The same test files ran without the name filter (${command}): the ${now.titles.length} failing test${now.titles.length === 1 ? '' : 's'} ` +
+        `failed before this task's first edit too, so this change broke none of them.`);
+    }
+    return;
+  }
+  if (now.failing <= then.failing) {
+    return say(`The same test files ran without the name filter (${command}): ${now.failing} failing (${then.failing} before this task's first edit). ` +
+      'Claude Code shortened the output, so the failing tests cannot be matched one by one.');
+  }
 }
 
 // A replacement identical to the current source: the intended code is
@@ -1670,7 +1881,18 @@ function parseSearchReplace(text, request, finalAttempt) {
   return {content};
 }
 
-export function parseReply(raw, request, {matchedTurn = false, finalAttempt = false, botTools = []} = {}) {
+export function parseReply(raw, request, options = {}) {
+  const reply = parseReplyBlocks(raw, request, options);
+  // The task names a name-filtered test: run its files unfiltered before the
+  // first edit, so failures after the edit can be compared with that run.
+  const run = request.baselineRun;
+  if (run && reply?.content?.some(block => block.type === 'tool_use' && ['Edit', 'Write'].includes(block.name))) {
+    return {...reply, content: [{type: 'tool_use', id: 'toolu_base_' + randomBytes(12).toString('hex'), name: 'Bash', input: {...run}}, ...reply.content]};
+  }
+  return reply;
+}
+
+function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = false, nested = false, botTools = []} = {}) {
   // The frame template reads EDIT READ_ID START END_LINE. A reply that keeps
   // the READ_ID label before the real id and range means the same frame.
   const original = raw.trim().replace(/^([ \t]*EDIT)[ \t]+READ_ID[ \t]*[:=]?[ \t]+(?=\S+[ \t]+\d+[ \t]+\d+[ \t]*$)/gm, '$1 ');
@@ -1755,7 +1977,7 @@ export function parseReply(raw, request, {matchedTurn = false, finalAttempt = fa
     }
     if (matchedTurn && !request.editFiles && ['auto', 'none'].includes(request.choice.type) && !startsWithJson && !hasProtocolMarkers) {
       checkVerificationReply(request, [], finalAttempt, trimmed);
-      return rerunInsteadOfClaim(request, [], finalAttempt, usage) ??
+      return rerunInsteadOfClaim(request, [], finalAttempt, usage, [{type: 'text', text: original}]) ??
         assistantMessage(request.model, [{type: 'text', text: original}], usage);
     }
     throw repairableError('Meta AI did not return complete protocol JSON or a code frame.');
@@ -1773,6 +1995,14 @@ export function parseReply(raw, request, {matchedTurn = false, finalAttempt = fa
   // The whole envelope sometimes arrives wrapped in a one-element array.
   if (matchedTurn && Array.isArray(obj) && obj.length === 1 && obj[0] && typeof obj[0] === 'object' &&
       !Array.isArray(obj[0]) && Array.isArray(obj[0].content)) obj = obj[0];
+  // A whole EDIT or FILE: frame sometimes arrives as the text of a one-block
+  // JSON answer. Outside JSON that text is an edit and never a final answer,
+  // so parse it as the reply itself.
+  const only = Array.isArray(obj?.content) && obj.content.length === 1 ? obj.content[0] : undefined;
+  if (matchedTurn && !nested && request.choice.type === 'auto' && !request.editFiles && only?.type === 'text' &&
+      typeof only.text === 'string' && /^[ \t]*(?:EDIT[ \t]+\S+[ \t]+\d+[ \t]+\d+|FILE:[ \t]*\S)/m.test(only.text)) {
+    return parseReplyBlocks(only.text, request, {matchedTurn, finalAttempt, nested: true, botTools});
+  }
   // Some WhatsApp replies send the tool_use blocks without the content
   // envelope. Treat them exactly like the envelope: same tools, same checks.
   if (matchedTurn && request.choice.type === 'auto' && !request.editFiles &&
@@ -1943,7 +2173,7 @@ export function parseReply(raw, request, {matchedTurn = false, finalAttempt = fa
   if (request.choice.type === 'tool' && calls.some(b => b.name !== request.choice.name)) throw repairableError('Meta AI selected the wrong required tool.');
   if (request.choice.disable_parallel_tool_use && calls.length > 1) throw repairableError('Meta AI requested parallel tools when disabled.');
   checkVerificationReply(request, calls, finalAttempt, blocks.filter(b => b.type === 'text').map(b => b.text).join('\n\n'));
-  return rerunInsteadOfClaim(request, calls, finalAttempt, usage) ?? assistantMessage(request.model, blocks, usage);
+  return rerunInsteadOfClaim(request, calls, finalAttempt, usage, blocks) ?? assistantMessage(request.model, blocks, usage);
 }
 
 export function streamMessage(message, send) {
@@ -1957,6 +2187,54 @@ export function streamMessage(message, send) {
   send('message_stop', {type: 'message_stop'});
 }
 
+// Muse replies carry base64 JSON in richResponseMessage.unifiedResponse.data:
+// {response_id, sections: [{view_model: {primitive: {__typename, text}}}]},
+// where each text primitive is markdown (code keeps its fences). Only the
+// text of text primitives is read, in section order.
+function unifiedText(data) {
+  let parsed;
+  try { parsed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { return ''; }
+  const texts = [];
+  const visit = node => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    if (/TextUXPrimitive$/.test(node.__typename ?? '') && typeof node.text === 'string') return void texts.push(node.text);
+    for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
+  };
+  visit(parsed?.sections);
+  const text = texts.join('\n\n');
+  // WhatsApp rewrites Markdown outside code into its own formatting
+  // (/** */ becomes /_* _/, __x__ becomes *x*), which cannot be undone, so
+  // Muse is asked to fence its whole reply. Unwrap that one fence.
+  const whole = wholeFence(text);
+  return whole ?? text;
+}
+
+function wholeFence(text) {
+  const match = /^\s*(\x60{3,})[\w-]*\n([\s\S]*?)\n\1\s*$/.exec(text);
+  return match && !match[2].includes(match[1]) ? match[2] : undefined;
+}
+
+// A Muse reply outside a fence that contains * or _ may have been rewritten by
+// WhatsApp's Markdown conversion (its only output characters); undefined for
+// replies that are not Muse's unified format.
+export function mayBeRewritten(message) {
+  const data = (message?.protocolMessage?.editedMessage ?? message)?.richResponseMessage?.unifiedResponse?.data;
+  if (typeof data !== 'string') return undefined;
+  let parsed;
+  try { parsed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { return undefined; }
+  const texts = [];
+  const visit = node => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    if (/TextUXPrimitive$/.test(node.__typename ?? '') && typeof node.text === 'string') return void texts.push(node.text);
+    for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
+  };
+  visit(parsed?.sections);
+  const text = texts.join('\n\n');
+  return wholeFence(text) === undefined && /[*_]/.test(text);
+}
+
 // Read only known text fields. Never interpret arbitrary protobuf metadata as model output.
 export function extractText(message, preserveCodeBlock = false) {
   if (!message) return '';
@@ -1966,6 +2244,8 @@ export function extractText(message, preserveCodeBlock = false) {
   if (message.protocolMessage?.editedMessage) return extractText(message.protocolMessage.editedMessage, preserveCodeBlock);
   if (typeof message.conversation === 'string') return message.conversation;
   if (typeof message.extendedTextMessage?.text === 'string') return message.extendedTextMessage.text;
+  const unified = message.richResponseMessage?.unifiedResponse?.data;
+  if (typeof unified === 'string') return unifiedText(unified);
   const parts = message.richResponseMessage?.submessages;
   if (!Array.isArray(parts)) return '';
   const fence = '\x60'.repeat(3);

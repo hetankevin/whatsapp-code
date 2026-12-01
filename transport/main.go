@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +25,7 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 var outputMu sync.Mutex
@@ -31,6 +34,86 @@ func emit(v any)      { outputMu.Lock(); defer outputMu.Unlock(); _ = json.NewEn
 func fatal(err error) { emit(map[string]any{"event": "fatal", "error": err.Error()}); os.Exit(1) }
 func known(jid types.JID) bool {
 	return jid == types.NewMetaAIJID || jid == types.MuseJID || jid == types.MetaAIJID
+}
+
+// Muse only accepts messages encrypted under a per-chat root secret: each
+// message names a root message by ID and is keyed from that message's secret.
+// The phone creates the root when the user opens the Muse chat and syncs it to
+// linked devices through app state; whatsmeow stores a synced root but cannot
+// create one. Without it every send fails with "no active WASA root secret".
+func museRootPresent(ctx context.Context, cli *whatsmeow.Client) bool {
+	id, err := cli.Store.ChatSettings.GetWASARootSecretID(ctx, types.MuseJID)
+	return err == nil && id != ""
+}
+
+// WA_TRANSPORT_DEBUG=1 traces the shape of bot traffic to stderr (the gateway
+// log): addresses, flags and which message fields are set, never their text.
+var debug = os.Getenv("WA_TRANSPORT_DEBUG") == "1"
+
+func trace(kind string, info types.MessageInfo, msg *waE2E.Message, extra map[string]any) {
+	fields := []string{}
+	if msg != nil {
+		msg.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			fields = append(fields, string(fd.Name()))
+			return true
+		})
+	}
+	line := map[string]any{"debug": kind, "id": info.ID, "chat": info.Chat.String(), "sender": info.Sender.String(),
+		"from_me": info.IsFromMe, "type": info.Type, "edit": info.Edit, "fields": fields,
+		"target": info.MsgMetaInfo.TargetID, "bot_edit": info.MsgBotInfo.EditType, "bot_edit_target": info.MsgBotInfo.EditTargetID}
+	if msg != nil {
+		if data, err := protojson.Marshal(msg); err == nil {
+			var tree any
+			if json.Unmarshal(data, &tree) == nil {
+				line["shape"] = redact(tree)
+			}
+		}
+	}
+	for k, val := range extra {
+		line[k] = val
+	}
+	b, _ := json.Marshal(line)
+	fmt.Fprintln(os.Stderr, string(b))
+}
+
+var idLike = regexp.MustCompile(`^[0-9A-F]{16,40}$`)
+
+// GraphQL type names in Muse replies (schema, not content).
+var typeName = regexp.MustCompile(`^(?:GenAI|XFB|AI|Bot)[A-Za-z]*$`)
+
+// redact keeps a JSON tree's structure but replaces every string by its length.
+func redact(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, val := range t {
+			out[k] = redact(val)
+			// Muse puts its reply in base64 JSON (unifiedResponse.data): show its shape too.
+			if s, ok := val.(string); ok && k == "data" {
+				if raw, err := base64.StdEncoding.DecodeString(s); err == nil {
+					var inner any
+					if json.Unmarshal(raw, &inner) == nil {
+						out[k] = map[string]any{"decoded": redact(inner)}
+					}
+				}
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, val := range t {
+			out[i] = redact(val)
+		}
+		return out
+	case string:
+		// Message IDs are kept so replies can be matched to requests by hand.
+		if idLike.MatchString(t) || typeName.MatchString(t) {
+			return t
+		}
+		return fmt.Sprintf("<str %d>", len(t))
+	default:
+		return v
+	}
 }
 
 func main() {
@@ -93,6 +176,13 @@ func main() {
 					emit(map[string]any{"event": "error", "error": "No supported Meta AI bot discovered. Set WA_BOT_JID explicitly after checking the account.", "bots": choices})
 					return
 				}
+				if chosen == types.MuseJID && !museRootPresent(c, cli) {
+					if os.Getenv("WA_BOT_JID") != "" {
+						emit(map[string]any{"event": "error", "error": "Muse needs its chat secret on this device: open the Muse chat once on the phone so it syncs, then restart."})
+						return
+					}
+					chosen = types.NewMetaAIJID
+				}
 				selectedMu.Lock()
 				selected = chosen
 				selectedMu.Unlock()
@@ -108,10 +198,17 @@ func main() {
 			selected = types.EmptyJID
 			selectedMu.Unlock()
 			emit(map[string]any{"event": "logged_out"})
+		case *events.UndecryptableMessage:
+			if debug {
+				trace("undecryptable", v.Info, nil, map[string]any{"unavailable": v.IsUnavailable, "unavailable_type": v.UnavailableType, "fail_mode": v.DecryptFailMode})
+			}
 		case *events.Message:
 			selectedMu.RLock()
 			bot := selected
 			selectedMu.RUnlock()
+			if debug && (v.Info.Chat.Server == types.BotServer || v.Info.Sender.Server == types.BotServer || v.Info.Chat.ToNonAD() == bot) {
+				trace("message", v.Info, v.Message, nil)
+			}
 			if bot.IsEmpty() || v.Info.IsFromMe || v.Info.Sender.ToNonAD() != bot || v.Info.IsGroup {
 				return
 			}
@@ -239,6 +336,9 @@ func main() {
 		if err != nil {
 			emit(map[string]any{"event": "error", "id": cmd.ID, "error": err.Error()})
 		} else {
+			if debug {
+				fmt.Fprintf(os.Stderr, "{\"debug\":\"sent\",\"id\":%q}\n", cmd.ID)
+			}
 			emit(map[string]any{"event": "sent", "id": cmd.ID})
 		}
 	}
