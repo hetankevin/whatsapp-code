@@ -1,77 +1,107 @@
 #!/usr/bin/env python3
-"""Standard-benchmark charts: our runs next to published results.
+"""Standard-benchmark charts: our runs next to published results, one bar per
+model, coloured and labelled by company, sorted by score.
 
 Our numbers come from evals/bench-results.jsonl (SWE-bench Verified and
 Terminal-Bench 2.1, one line per harbor job) and evals/bugsjs-results.jsonl
 (pre-registration 13). Refresh both from the private run directories with
 --refresh; only scores and run metadata are copied, never transcripts.
-Published numbers are the rows of docs/PUBLISHED.md, with their source keys.
+Published numbers are rows of docs/PUBLISHED.md, with their source keys.
+Logos are in docs/img/logos (credits in its NOTICE.md).
 
   python3 scripts/plot_bench.py --refresh   # copy results, then draw
   python3 scripts/plot_bench.py             # draw from the committed results
 """
 import argparse
 import json
-import math
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EV = Path.home() / 'Library/Application Support/whatsapp-code-evals'
 OUT = ROOT / 'docs' / 'img'
+LOGOS = OUT / 'logos'
 BENCH_RESULTS = ROOT / 'evals' / 'bench-results.jsonl'
 BUGSJS_RESULTS = ROOT / 'evals' / 'bugsjs-results.jsonl'
-SANS = "system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+SANS = "Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 SERIF = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif"
 
-# Validated categorical slots 1-3 (dataviz reference palette), light and dark.
-GROUPS = {
-    'ours': ('This work: Claude Code via WhatsApp', '#2a78d6', '#3987e5'),
-    'meta': ('Published: Meta models', '#eb6834', '#d95926'),
-    'other': ('Published: other models', '#1baf7a', '#199e70'),
+# Company: logo file in docs/img/logos, bar colour on light and on dark backgrounds.
+# Logos drawn in currentColor (one-colour marks) take the text colour.
+ORGS = {
+    'anthropic': ('anthropic', '#c8775b', '#d98a6e'),
+    'openai': ('openai', '#1d1d1b', '#e6e5e0'),
+    'google': ('google-color', '#34a853', '#3fb96a'),
+    'meta': ('meta-color', '#1877f2', '#4593f7'),
+    'xai': ('xai', '#7c6fd8', '#958ae6'),
+    'zai': ('zai', '#2f5fe0', '#5a82ee'),
+    'deepseek': ('deepseek-color', '#4d6bfe', '#7189ff'),
+    'moonshot': ('kimi-color', '#2240c4', '#5671e0'),
+    'minimax': ('minimax-color', '#e2365b', '#ef5d7c'),
+    'qwen': ('qwen-color', '#ff6d0a', '#ff8a3d'),
+    'mistral': ('mistral-color', '#f2a20c', '#f7b733'),
+    'nvidia': ('nvidia-color', '#76b900', '#86c91a'),
+    'whatsapp': ('whatsapp', '#25d366', '#25d366'),
+    None: (None, '#a3a29b', '#7d7c75'),
 }
 THEMES = {
-    'light': dict(card='#fcfcfb', border='#e4e3df', title='#0b0b0b', sub='#52514e', label='#2b2a28',
-                  grid='#d9d8d3', note='#77766f', whisker='#0b0b0b', mode=1),
-    'dark': dict(card='#1a1a19', border='#33332f', title='#f0efec', sub='#c3c2b7', label='#e2e1da',
-                 grid='#3b3b37', note='#9d9c93', whisker='#f0efec', mode=2),
+    'light': dict(card='#ffffff', title='#111110', ink='#262624', note='#7a7972', grid='#d4d3cd', mode=1),
+    'dark': dict(card='#151514', title='#f2f1ec', ink='#e4e3dc', note='#9a998f', grid='#3a3a36', mode=2),
 }
-ARMS = {'muse': 'Muse (before Dec 1 change)', 'muse-agent': 'Muse agent', 'llama': 'Meta AI (Llama)', 'clippy': 'Meta AI (CLIPPY)'}
+ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse agent', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 # Meta turned Muse into an agent at about 12:11-12:15 EST on December 1 (HANDOFF): its
 # runs after that are a different backend and are reported as their own arm.
 MUSE_CHANGE = '2026-12-01T17:10:56'  # after MUSE's last ordinary session (build-pmars ended 17:10:55Z); regex-log, started 17:10:58Z, got the first sandbox answer
+MIN_N = 5  # fewest attempts for an arm to get a bar; smaller arms are reported in the text
 
-MIN_N = 5  # fewest attempts for an arm to get a bar
-
-# (harness, model, % score, group, source key in docs/PUBLISHED.md)
+# (model, detail shown in brackets, % score, company, source key in docs/PUBLISHED.md)
 PUBLISHED = {
-    'swe': [
-        ('mini-SWE-agent', 'Claude Opus 5', 97.0, 'other', 'S3'),
-        ('mini-SWE-agent', 'Muse Spark 1.2', 86.6, 'meta', 'S3'),
-        ('Claude Code', 'Claude Opus 4.8', 85.8, 'other', 'S3'),
-        ('mini-SWE-agent', 'Muse Spark 1.1', 82.0, 'meta', 'S3'),
-        ('mini-SWE-agent', 'Muse Spark', 74.4, 'meta', 'S3'),
-        ('mini-SWE-agent', 'Llama 4 Maverick', 21.0, 'meta', 'S1'),
+    'swe': [  # mini-SWE-agent unless the detail names another harness
+        ('Claude Opus 5', '', 97.0, 'anthropic', 'S3'),
+        ('GPT-5.6 Sol', '', 96.2, 'openai', 'S3'),
+        ('Claude Fable 5', '', 95.0, 'anthropic', 'S3'),
+        ('Muse Spark 1.2', '', 86.6, 'meta', 'S3'),
+        ('Claude Opus 4.8', 'Claude Code', 85.8, 'anthropic', 'S3'),
+        ('Muse Spark 1.1', '', 82.0, 'meta', 'S3'),
+        ('Gemini 3.7 Flash', '', 80.8, 'google', 'S3'),
+        ('Claude Opus 4.5', 'high', 76.8, 'anthropic', 'S1'),
+        ('Gemini 3 Flash', 'high', 75.8, 'google', 'S1'),
+        ('MiniMax M2.5', 'high', 75.8, 'minimax', 'S1'),
+        ('Muse Spark', '', 74.4, 'meta', 'S3'),
+        ('GLM-5', 'high', 72.8, 'zai', 'S1'),
+        ('GPT-5.2 Codex', '', 72.8, 'openai', 'S1'),
+        ('Kimi K2.5', 'high', 70.8, 'moonshot', 'S1'),
+        ('DeepSeek V3.2', 'high', 70.0, 'deepseek', 'S1'),
+        ('Devstral Small 2512', '', 56.4, 'mistral', 'S1'),
+        ('Qwen3-Coder 480B', '', 55.4, 'qwen', 'S1'),
+        ('gpt-oss-120b', '', 26.0, 'openai', 'S1'),
+        ('Llama 4 Maverick', '', 21.0, 'meta', 'S1'),
+        ('Llama 4 Scout', '', 9.1, 'meta', 'S1'),
     ],
-    'tb': [
-        ('Claude Code', 'Fable 5 xhigh', 83.8, 'other', 'T6'),
-        ('Codex', 'GPT-5.5 xhigh', 83.2, 'other', 'T6'),
-        ('Muse Code', 'Muse Spark 1.2', 82.9, 'meta', 'S6'),
-        ('Claude Code', 'Claude Opus 4.8 high', 78.9, 'other', 'T6'),
-        ('mini-SWE-agent', 'Muse Spark 1.1', 76.2, 'meta', 'T6'),
-        ('Gemini CLI', 'Gemini 3.1 Pro', 65.8, 'other', 'T6'),
+    'tb': [  # official Terminal-Bench 2.1 submissions (T6), 89 tasks x 5, except Muse Spark 1.2 (Meta's chart, S6)
+        ('Claude Fable 5', 'xhigh, Claude Code', 83.8, 'anthropic', 'T6'),
+        ('GPT-5.5', 'xhigh, Codex', 83.2, 'openai', 'T6'),
+        ('Muse Spark 1.2', 'Muse Code', 82.9, 'meta', 'S6'),
+        ('Grok 4.5', 'high, Cursor CLI', 79.3, 'xai', 'T6'),
+        ('Claude Opus 4.8', 'high, Claude Code', 78.9, 'anthropic', 'T6'),
+        ('GPT-5.6 Terra', 'max, Codex', 78.4, 'openai', 'T6'),
+        ('GPT-5.6 Sol', 'max, Codex', 76.2, 'openai', 'T6'),
+        ('Muse Spark 1.1', 'xhigh, mini-SWE-agent', 76.2, 'meta', 'T6'),
+        ('GPT-5.6 Luna', 'max, Codex', 75.7, 'openai', 'T6'),
+        ('Claude Sonnet 5', 'high, Claude Code', 74.6, 'anthropic', 'T6'),
+        ('Gemini 3 Pro', 'high, Terminus 2', 73.9, 'google', 'T6'),
+        ('Claude Opus 4.7', 'max, Claude Code', 68.9, 'anthropic', 'T6'),
+        ('Gemini 3.1 Pro', 'high, Gemini CLI', 65.8, 'google', 'T6'),
+        ('GLM-5.1', 'max, Claude Code', 58.7, 'zai', 'T6'),
     ],
-    'bugsjs': [
-        ('single turn, function given', 'o3-mini', 51.4, 'other', 'B5'),
-        ('single turn, function given', 'Claude 3.7 Sonnet', 42.4, 'other', 'B5'),
-        ('single turn, function given', 'DeepSeek-R1-distill-70B', 34.8, 'other', 'B5'),
-        ('genetic programming', 'GenProgJS (no LLM)', 8.8, 'other', 'B3'),
+    'bugsjs': [  # single turn, the buggy function and failing test given, plausible patches (B5); GenProgJS (B3)
+        ('o3-mini', 'single turn', 51.4, 'openai', 'B5'),
+        ('Claude 3.7 Sonnet', 'single turn', 42.4, 'anthropic', 'B5'),
+        ('DeepSeek-R1-distill-70B', 'single turn', 34.8, 'deepseek', 'B5'),
+        ('GenProgJS', 'genetic programming', 8.8, None, 'B3'),
     ],
 }
-TITLES = {
-    'swe': ('SWE-bench Verified', '% of issues resolved · ours: {n} of 500 tasks, one attempt · published: all 500'),
-    'tb': ('Terminal-Bench 2.1', '% of tasks passed · ours: {n} of the 76 non-security tasks, one attempt · published: 89 tasks × 5'),
-    'bugsjs': ('BugsJS', '% of bugs fixed · ours: correct patch, whole repository, {n} fresh bugs · published: plausible patch'),
-}
+TITLES = {'swe': 'SWE-bench Verified: Score', 'tb': 'Terminal-Bench 2.1: Score', 'bugsjs': 'BugsJS: Score'}
 
 
 def refresh():
@@ -96,6 +126,7 @@ def refresh():
                         'backends': r.get('backends'), 'blocked': r.get('blocked')})
     BUGSJS_RESULTS.write_text(''.join(json.dumps(r) + '\n' for r in out))
     print('refreshed', len(rows), 'benchmark jobs and', len(out), 'BugsJS attempts')
+
 
 
 def ours(bench):
@@ -129,90 +160,91 @@ def ours(bench):
     return result
 
 
-def wilson(k, n, z=1.96):
-    if not n:
-        return 0, 0
-    p = k / n
-    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
-    return 100 * max(0, centre - half), 100 * min(1, centre + half)
 
 
 def esc(s):
     return str(s).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
+def symbols(orgs, t):
+    """One <symbol> per company logo used in the chart."""
+    out = []
+    for org in orgs:
+        name = ORGS[org][0]
+        if not name:
+            continue
+        svg = (LOGOS / f'{name}.svg').read_text()
+        box = re.search(r'viewBox="([^"]+)"', svg).group(1)
+        inner = re.sub(r'<title>.*?</title>', '', svg[svg.index('>') + 1:svg.rindex('</svg>')])
+        if org == 'whatsapp':
+            inner = f'<g fill="#25d366">{inner}</g>'
+        elif 'fill="currentColor"' in svg[:svg.index('>')]:
+            inner = f'<g fill="{t["ink"]}" fill-rule="evenodd">{inner}</g>'
+        out.append(f'<symbol id="logo-{org}" viewBox="{box}">{inner}</symbol>')
+    return '<defs>' + ''.join(out) + '</defs>'
+
+
 def chart(bench, t):
-    measured = ours(bench)
-    bars = [(f'{h} +', m, v, g, None) for h, m, v, g, _ in PUBLISHED[bench]]
-    small = []
-    for arm, (k, n) in measured.items():
-        # A bar from a handful of tasks reads as a score it is not; list it in a note instead.
-        if 0 < n < MIN_N:
-            small.append(f'{ARMS[arm]} {k}/{n}')
+    bars = [dict(name=m, detail=d, value=v, org=o, ours=False) for m, d, v, o, _ in PUBLISHED[bench]]
+    for arm, (k, n) in ours(bench).items():
         if n >= MIN_N:
-            tag = ' (provisional)' if arm == 'clippy' else ''
-            bars.append(('Claude Code via WhatsApp +', ARMS[arm] + tag, 100 * k / n, 'ours', (k, n)))
-    bars.sort(key=lambda b: -b[2])
-    width, height = 960, 640
-    left, right, top, base = 64, 928, 170, 420
+            bars.append(dict(name=ARMS[arm] + (' (provisional)' if arm == 'clippy' else ''),
+                             detail=f'via WhatsApp · Claude Code · {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
+    bars.sort(key=lambda b: (-b['value'], b['ours']))
+    width, height, right = 1120, 640, 1096
+    top, base = 128, 392          # the 100% line and the baseline
+
+    def reach(b):                 # horizontal extent of a bar's rotated two-line label
+        return 0.71 * max(len(b['name']) * 7.0, len(b['detail']) * 6.2 if b['detail'] else 0)
+    left = 32
+    for _ in range(2):
+        slot = (right - left) / len(bars)
+        left = max(32, reach(bars[0]) - slot / 2 + 12)
     slot = (right - left) / len(bars)
-    bar_w = min(64, slot * 0.62)
-    parts = []
-    lx = 32
-    for key in ('ours', 'meta', 'other'):
-        name, light, dark = GROUPS[key]
-        parts.append(f'<circle cx="{lx + 6}" cy="119" r="6" fill="{light if t["mode"] == 1 else dark}"/>')
-        parts.append(f'<text x="{lx + 18}" y="124" font-size="14" fill="{t["label"]}">{esc(name)}</text>')
-        lx += 40 + len(name) * 7.2
-    for frac in (0, 0.25, 0.5, 0.75, 1):
+    bar_w = min(46, slot * 0.7)
+    scale = (base - top) / 100
+    parts = [symbols(dict.fromkeys(b['org'] for b in bars), t)]
+    for frac in (0.25, 0.5, 0.75, 1):
         y = base - (base - top) * frac
-        parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" stroke="{t["grid"]}" stroke-dasharray="2 4"/>')
-        parts.append(f'<text x="{left - 10}" y="{y + 4:.1f}" text-anchor="end" font-size="12" fill="{t["note"]}">{int(frac * 100)}</text>')
-    for i, (harness, model, value, group, counts) in enumerate(bars):
+        parts.append(f'<line x1="{left - 8:.0f}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" stroke="{t["grid"]}" stroke-dasharray="1.5 4" stroke-linecap="round"/>')
+    for i, b in enumerate(bars):
         x = left + slot * i + (slot - bar_w) / 2
         cx = x + bar_w / 2
-        y = base - (base - top) * value / 100
-        fill = GROUPS[group][t['mode']]
-        r = min(4, base - y)
-        parts.append(f'<path d="M{x:.1f},{base} V{y + r:.1f} Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f} H{x + bar_w - r:.1f} '
-                     f'Q{x + bar_w:.1f},{y:.1f} {x + bar_w:.1f},{y + r:.1f} V{base} Z" fill="{fill}"/>')
-        label_y = y - 8
-        if counts:
-            lo, hi = wilson(*counts)
-            ylo, yhi = base - (base - top) * lo / 100, base - (base - top) * hi / 100
-            parts.append(f'<line x1="{cx:.1f}" y1="{ylo:.1f}" x2="{cx:.1f}" y2="{yhi:.1f}" stroke="{t["whisker"]}" stroke-width="1.5"/>')
-            for yy in (ylo, yhi):
-                parts.append(f'<line x1="{cx - 5:.1f}" y1="{yy:.1f}" x2="{cx + 5:.1f}" y2="{yy:.1f}" stroke="{t["whisker"]}" stroke-width="1.5"/>')
-            label_y = min(y, yhi) - 8
-        text = f'{value:.0f}' if counts else f'{value:.1f}'
-        weight = ' font-weight="600"' if counts else ''
-        parts.append(f'<text x="{cx:.1f}" y="{label_y:.1f}" text-anchor="middle" font-size="15"{weight} fill="{t["label"]}">{text}</text>')
-        sub = f'{counts[0]}/{counts[1]}' if counts else harness.rstrip(' +')
-        lines = [model, sub] if counts else [model, harness.rstrip(' +')]
-        if counts:
-            lines = [model, 'Claude Code via WhatsApp', sub]
-        spans = ''.join(f'<tspan x="0" dy="{0 if j == 0 else 15}"{"" if j == 0 else f" fill=\"{t["note"]}\""}>{esc(s)}</tspan>'
-                        for j, s in enumerate(lines))
-        parts.append(f'<text transform="translate({cx + 5:.1f},{base + 18}) rotate(-40)" text-anchor="end" font-size="13" '
-                     f'fill="{t["label"]}"{weight}>{spans}</text>')
-    n = max((c[1] for c in measured.values()), default=0)
-    title, subtitle = TITLES[bench]
-    note = (f'<text x="32" y="{height - 20}" font-size="12" fill="{t["note"]}">Not drawn, fewer than {MIN_N} tasks: '
-            f'{esc(", ".join(small))}</text>') if small else ''
-    desc = '; '.join(f'{m} ({h.rstrip(" +")}): {v:.1f}' for h, m, v, g, c in bars)
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="{esc(title)}">
+        y = base - scale * b['value']
+        fill = ORGS[b['org']][t['mode']]
+        if b['ours']:  # a pale column marks this work's bars
+            parts.append(f'<rect x="{left + slot * i + 1:.1f}" y="{top - 34}" width="{slot - 2:.1f}" height="{base - top + 72}" rx="8" '
+                         f'fill="#25d366" fill-opacity="{0.10 if t["mode"] == 1 else 0.14}"/>')
+        r = min(3, base - y)
+        if b['value'] > 0:
+            parts.append(f'<path d="M{x:.1f},{base} V{y + r:.1f} Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f} H{x + bar_w - r:.1f} '
+                         f'Q{x + bar_w:.1f},{y:.1f} {x + bar_w:.1f},{y + r:.1f} V{base} Z" fill="{fill}"/>')
+        weight = ' font-weight="700"' if b['ours'] else ''
+        parts.append(f'<text x="{cx:.1f}" y="{y - 9:.1f}" text-anchor="middle" font-size="14"{weight} fill="{t["ink"]}">{b["value"]:.1f}%</text>')
+        if ORGS[b['org']][0]:
+            parts.append(f'<use href="#logo-{b["org"]}" x="{cx - 11:.1f}" y="{base + 12}" width="22" height="22"/>')
+        lines = [f'<tspan x="0" dy="0"{weight}>{esc(b["name"])}</tspan>']
+        if b['detail']:
+            lines.append(f'<tspan x="0" dy="16" font-size="12" fill="{t["note"]}">{esc(b["detail"] if b["ours"] else "(" + b["detail"] + ")")}</tspan>')
+        parts.append(f'<text transform="translate({cx + 6:.1f},{base + 50}) rotate(-45)" text-anchor="end" font-size="13.5" fill="{t["ink"]}">{"".join(lines)}</text>')
+    parts.append(f'<line x1="{left - 8:.0f}" y1="{base}" x2="{right}" y2="{base}" stroke="{t["grid"]}"/>')
+    legend = 'This work: Meta AI in WhatsApp, driving Claude Code'
+    lw = len(legend) * 7.1
+    parts.append(f'<use href="#logo-whatsapp" x="{right - lw - 30:.0f}" y="38" width="22" height="22"/>'
+                 f'<text x="{right}" y="55" text-anchor="end" font-size="15" fill="{t["ink"]}">{esc(legend)}</text>'
+                 if any(b['ours'] for b in bars) else '')
+    title = TITLES[bench]
+    desc = '; '.join(f'{b["name"]} ({b["detail"]}): {b["value"]:.1f}%' for b in bars)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="{esc(title)}">
 <title>{esc(title)}</title>
 <desc>{esc(desc)}</desc>
-<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="14" fill="{t['card']}" stroke="{t['border']}"/>
-<text x="32" y="56" font-family="{SERIF}" font-size="30" fill="{t['title']}">{esc(title)}</text>
-<text x="32" y="86" font-family="{SANS}" font-size="14" fill="{t['sub']}">{esc(subtitle.format(n=n))}</text>
+<rect width="{width}" height="{height}" rx="16" fill="{t['card']}"/>
+<text x="32" y="62" font-family="{SERIF}" font-size="34" fill="{t['title']}">{esc(title)}</text>
 <g font-family="{SANS}">
 {chr(10).join(parts)}
-{note}
 </g>
 </svg>
-'''
+"""
 
 
 def main():
