@@ -23,7 +23,7 @@ The transport uses [whatsmeow](https://github.com/tulir/whatsmeow), an **unoffic
 
 All results come from live Claude Code sessions with Meta AI as the only model. Claude Code runs every tool natively. An independent scorer applies the session's diff to a fresh checkout. A pass requires all of the following: the target tests pass, the whole suite has no new failure, no test file is edited, and Claude Code ran the test after its last edit. "Sealed" means the cases were chosen by a fixed rule and never seen while the gateway was built; those numbers are first contact. Every attempt is listed in [docs/ATTEMPTS.md](docs/ATTEMPTS.md); methods and failure analysis are in [docs/EVALUATION.md](docs/EVALUATION.md).
 
-Charts against published results for other agents and models will follow the SWE-bench Verified, Terminal-Bench 4.0 and full BugsJS runs that are in progress.
+Charts against published results for other agents and models will follow the SWE-bench Verified, Terminal-Bench 2.1 and full BugsJS runs that are in progress.
 
 | Benchmark | What it tests | Result | Revision |
 |---|---|---|---|
