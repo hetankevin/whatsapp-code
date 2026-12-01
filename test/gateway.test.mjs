@@ -449,12 +449,16 @@ test('delta mode: full view first, then only what is new, while one session hold
   // does the first session's next turn, since the chat no longer continues it.
   await answer(prepare({system, tools, metadata: meta('session-0002'), messages: [{role: 'user', content: 'Another task.'}]}), 'Other.');
   assert.match(writes[2].prompt, /SYSTEM PROMPT/);
+  // That full view says the chat's earlier task is not this one; the first session's own full view did not.
+  assert.match(writes[2].prompt, /^NEW TASK\. Earlier messages in this chat belong to other tasks/);
+  assert.doesNotMatch(writes[0].prompt, /NEW TASK/);
   const turn3 = [...turn2, {role: 'assistant', content: done.content}, {role: 'user', content: 'Now run the tests.'}];
   await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn3}), 'Running.');
   assert.match(writes[3].prompt, /SYSTEM PROMPT/);
   // A history that no longer extends what the chat saw (e.g. after native compaction): the full view.
   await answer(prepare({system, tools, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Summary of earlier work. Continue.'}]}), 'Continuing.');
   assert.match(writes[4].prompt, /SYSTEM PROMPT/);
+  assert.doesNotMatch(writes[4].prompt, /NEW TASK/);
   // Text-only side requests (titles, summaries) go tagged and make the next turn a full view.
   await answer(prepare({system, tools: [], tool_choice: {type: 'none'}, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Title this.'}]}), 'A title');
   assert.equal(writes[5].session, 'session-0001.side');
@@ -517,4 +521,24 @@ test('a bare tool_use object, alone, fenced after prose, or with a broken closin
   }
   // Two actions joined by prose stay ambiguous, and a text envelope is not rescued as a call.
   assert.throws(() => parseReply('First ' + call + ' then ' + call, r, {matchedTurn: true}));
+});
+test('a closing fence glued to the call line, and code shown before a read-only call, still give the call', () => {
+  const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}}, required: ['file_path'], additionalProperties: false}},
+    {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}},
+    {name: 'Bash', description: 'Bash', input_schema: {type: 'object', properties: {command: {type: 'string'}}, required: ['command'], additionalProperties: false}}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Fix the bug'}], tools});
+  const fence = '\x60\x60\x60';
+  const read = '{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/testbed/a.py"}}]}';
+  const grep = '{"type": "tool_use", "name": "Grep", "input": {"pattern": "def f", "path": "/testbed"}}';
+  const shown = 'The fix is to add one:\n' + fence + '\ndef f(x):\n    return x + 1\n' + fence + '\n';
+  // The fence closes on the call's own line, prose and a speculative later call follow.
+  const glued = 'To fix it we change f.\n\nFirst we read the file:\n' + fence + '\n' + read + fence +
+    '\nThis shows f.\n\nThen we edit it:\n' + fence + 'json\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"sed -i s/a/b/ a.py"}}]}\n' + fence + '\n' + fence;
+  assert.deepEqual(parseReply(glued, r, {matchedTurn: true}).content.map(block => [block.name, block.input]), [['Read', {file_path: '/testbed/a.py'}]]);
+  // A change shown as plain code, then a bare read-only call with the same glued fence.
+  const looked = parseReply(shown + 'Let us find f:\n' + fence + '\n' + grep + fence + '\n' + fence, r, {matchedTurn: true});
+  assert.deepEqual(looked.content.map(block => block.name), ['Grep']);
+  // After shown code only read-only calls pass, and a fenced EDIT frame is still an earlier action.
+  assert.throws(() => parseReply(shown + 'Run it:\n' + fence + '\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pytest"}}]}\n' + fence, r, {matchedTurn: true}));
+  assert.throws(() => parseReply('Edit:\n' + fence + '\nEDIT r1 1 2\nx = 1\nEND\n' + fence + '\nThen:\n' + fence + '\n' + read + '\n' + fence, r, {matchedTurn: true}));
 });

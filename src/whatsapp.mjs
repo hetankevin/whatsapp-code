@@ -9,6 +9,10 @@ import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } fr
 
 const MUSE = '1807055946647697@bot';
 const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.';
+// Z16: the shared bot chat still holds the previous session's task, and LLAMA_PROD
+// can carry it over (SWE-bench, December 1: 2 of 17 sessions began by working on
+// the previous task's files). A full view sent after another session says so.
+const NEW_TASK = 'NEW TASK. Earlier messages in this chat belong to other tasks, which are finished. Their files, issues and tool results do not apply here. Work only on the task below.\n\n';
 
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
@@ -304,7 +308,9 @@ export class WhatsApp {
     // First turn, another session in between, or a transcript that no longer
     // extends what the chat saw (native compaction, a resume): the full view.
     if (request.tooLong) throw request.tooLong;
-    return {prompt: request.prompt, session: null, owner: request.sessionKey, delta: false};
+    const other = this.lastOwner && this.lastOwner !== request.sessionKey;
+    this.lastOwner = request.sessionKey;
+    return {prompt: (other ? NEW_TASK : '') + request.prompt, session: null, owner: request.sessionKey, delta: false};
   }
   // After Meta's reply the chat has seen the transcript and that reply,
   // recorded the way Claude Code will send it back.

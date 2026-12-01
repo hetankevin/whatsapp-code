@@ -1672,6 +1672,13 @@ function hasEarlierAction(prefix) {
   return /(?:^|\n)[ \t]*(?:EDIT\b|REPLACE\b|FILE\b|[\[{]|\x60{3})|"(?:tool_use|request_id)"|"content"\s*:/.test(prefix);
 }
 
+// A complete fenced block of plain code (a change shown as an illustration, not
+// an EDIT, REPLACE or FILE frame and not JSON) is removed.
+function withoutIllustrations(prefix) {
+  return prefix.replace(/(^|\n)[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g,
+    (block, lead, fence, body) => /^[ \t]*(?:EDIT|REPLACE|FILE)\b|^[ \t]*[{[]|"(?:tool_use|request_id)"|"content"\s*:/m.test(body) ? block : lead);
+}
+
 function parseReadOnlyEnvelope(text) {
   try { return parseJSON(text); }
   catch (error) {
@@ -1694,12 +1701,26 @@ function parseReadOnlyEnvelope(text) {
 }
 
 function parseFirstReadOnlyCall(text) {
+  // Z16: LLAMA_PROD often ends the JSON line with the closing fence (}]}```) and
+  // then keeps writing (SWE-bench, December 1: 6 of 10 sessions failed on it).
+  // Markdown closes a fence only on its own line, so move the fence there.
+  text = text.replace(/^([ \t]*[{[].*[}\]])\x60{3}[ \t]*$/gm, '$1\n```');
   // Prose followed by one fenced JSON envelope: use the envelope.
+  // Z16: LLAMA_PROD often shows the change it has in mind as a plain code block
+  // and then asks to find or read the code. The shown change was never made, so
+  // after one only read-only calls pass.
+  let illustrated = false;
+  const earlier = prefix => {
+    if (!hasEarlierAction(prefix)) return false;
+    if (hasEarlierAction(withoutIllustrations(prefix))) return true;
+    illustrated = true;
+    return false;
+  };
   const fenced = /^([\s\S]*?)\r?\n[ \t]*\x60{3}(?:json)?[ \t]*\r?\n(\{[ \t]*"content"[\s\S]*?)\r?\n[ \t]*\x60{3}[ \t]*(?:\r?\n[\s\S]*)?$/i.exec(text);
-  if (fenced && !hasEarlierAction(fenced[1])) text = fenced[1] + '\n' + fenced[2];
+  if (fenced && !earlier(fenced[1])) text = fenced[1] + '\n' + fenced[2];
   const boundary = /(?:^|\r?\n)[ \t]*(?=\{[ \t]*"(?:content|request_id)"\s*:|\[[ \t]*\{[ \t]*"type"[ \t]*:[ \t]*"tool_use")/.exec(text);
   if (!boundary) return;
-  if (hasEarlierAction(text.slice(0, boundary.index))) return;
+  if (earlier(text.slice(0, boundary.index))) return;
   const candidate = text.slice(boundary.index + boundary[0].length);
   let reply;
   try {
@@ -1723,6 +1744,10 @@ function parseFirstReadOnlyCall(text) {
       if (!Array.isArray(blocks) || !blocks.some(block => block?.type === 'tool_use')) { if (paragraph) throw error; return; }
     }
     if (Array.isArray(reply)) reply = {content: reply};
+  }
+  if (illustrated) {
+    return Array.isArray(reply?.content) && reply.content.length &&
+      reply.content.every(block => block?.type === 'tool_use' && READ_ONLY_TOOLS.has(block.name)) ? reply : undefined;
   }
   // Prose followed by a text-only envelope is a final answer.
   if (Array.isArray(reply?.content) && reply.content.length &&
