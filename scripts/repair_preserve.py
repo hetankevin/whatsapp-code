@@ -53,8 +53,14 @@ def main():
             else:
                 files.append(path)
         kept, dropped = [], []
+        # A test file run alone can leave files its suite normally cleans up
+        # (eslint-169: tmp/.cacheFileDir), and the scorer refuses a fixture
+        # whose tree changed. Remove whatever these runs create.
+        before = {p for p in full.rglob('*') if 'node_modules' not in p.parts}
         for test_file in dict.fromkeys(files):
             (kept if test_file in targets or summary(full, runner, test_file) else dropped).append(test_file)
+        for created in sorted({p for p in full.rglob('*') if 'node_modules' not in p.parts} - before, reverse=True):
+            shutil.rmtree(created) if created.is_dir() else created.unlink(missing_ok=True)
         print(case_id, 'kept', len(kept), 'dropped', dropped, flush=True)
         case['preserve'] = runner + kept
         case['preserve_dropped'] = dropped
