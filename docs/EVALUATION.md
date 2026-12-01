@@ -129,8 +129,9 @@ Run one batch at a time: the gateway serializes requests through one WhatsApp ch
 | The three sealed-group and holdout stalls (announced next step), same cases rerun on Z4 | 6/6 |
 | Plain Q&A; interactive terminal; fresh bot session per task (empty chat) | 6/6; 2/2; 12/12 (same as the shared chat) |
 | Three sessions at once through the one WhatsApp chat; Ctrl-C on a queued session; Ctrl-C mid-reply, then a new session, Z5 | 7/7; 4/4; 6/6 (no reply reached the wrong session) |
-| Neighbouring-test candidate Z13 against Z12, pre-registration 10, **in progress** (December 1) | so far Z13 12/12, Z12 6/8 (both Z12 failures the Express 23 trap); not yet a decision |
-| Meta AI's other bot, Muse, first trial on four dev cases (branch `muse`, not on main; unsealed) | 2/4, then 4/4 on the same cases after two gateway fixes (18-33 s each) |
+| Neighbouring-test candidate Z13 against Z12, pre-registration 10 (December 1) | Z13 12/13, Z12 9/13 (Express 23: 2/2 against 0/2); **Z13 adopted** |
+| Delta mode against full views, Muse, A-B-B-A, pre-registration 12 | 25/26 both; 4.6x less text sent; median session 23 s against 30 s; **adopted** (opt-in `WA_DELTA=1`) |
+| Meta AI's other bot, Muse, first trial on four dev cases (unsealed) | 2/4, then 4/4 on the same cases after two fixes (18-33 s each) |
 
 On Meta AI's default backend (`LLAMA_PROD`) the same gateway passed 1 of 138 dev attempts and 0 of 21 holdout attempts: the backend, not the adapter alone, decides usability. The gateway reaches CLIPPY by declaring one client capability (`RICH_RESPONSE_UR_REASONING`) in its WhatsApp bot metadata.
 
@@ -321,23 +322,24 @@ Z10 (59dbed5) fixes both and adds the JSON-wrapped frame fix: names are compared
 
 Across Z6, Z8 and Z10 the pattern is consistent: an unfiltered rerun helps when the named test files were otherwise green before the edit (the Z8 router rescue, Express 23 here) and hurts when they already had failures (ESLint 10 under Z6 and Z8, FEAT 13ef1c72 here), even when the gateway labels the old failures correctly. A narrower candidate would ask for the rerun only when every failure in the run before the edit is a target test. It was built as Z11 and parked: replayed on the saved sessions, its gate stays shut for every router attempt, including the Z8 rescue, because the router file has a neighbouring test that fails before the edit and the correct patch fixes.
 
-### The gateway's own unfiltered check: Z13 (pre-registration 10, in progress)
+### The gateway's own unfiltered check: Z13 (pre-registration 10, adopted)
 
 Z13 (b63ef85, branch `z13`) is Z12 plus Z10's baseline machinery, the Z9 frame fix, and a new flow. After a filtered pass, the model's final answer is kept and the gateway runs the same files unfiltered itself. If that run passes, or fails only where the run before the first edit failed (a complete comparison), or is cut with no more failures than before, the gateway ends the session with a factual note and no further Meta AI turn. Otherwise the result goes back to Meta AI with the new failures named. Offline, on the saved sessions, this ends Z10's FEAT 13ef1c72 failure and all three ESLint 10 chases locally and sends the Z8 router rescue back to Meta AI. Pre-registered in HANDOFF against Z12, in pre-registration 8's A-B-B-A order, then a guard run of the 11 dev and wide tasks on Z13.
 
-Interim, December 1. The batch is waiting for CLIPPY's daily quota, so this is not a decision:
+Result, December 1 (CLIPPY, scorer 11):
 
 | Case | Z12 | Z13 |
 |---|---|---|
-| neighbour-router | 2/2 | 3/3 |
-| neighbour-flags | 2/2 | 3/3 |
+| neighbour-router | 3/3 | 3/3 |
+| neighbour-flags | 3/3 | 3/3 |
 | Express 23 | 0/2 (both broke a neighbouring test) | 2/2 |
 | ESLint 10 | 2/2 | 2/2 |
-| Express 17 | not yet run | 1/1 |
-| FEAT 13ef1c72 | not yet run | 1/1 (161 s) |
-| **So far** | **6/8** | **12/12** |
+| Express 17 | 1/1 | 1/1 |
+| FEAT 13ef1c72 | 0/1 (whole-suite regression) | 1/1 (161 s) |
+| FEAT 3f2b9087 | 0/1 (no test run after the last edit) | 0/1 (wrong patch, 681 s, 3 native compactions) |
+| **All** | **9/13** | **12/13** |
 
-The gateway's unfiltered run fired in every Z13 session and in no Z12 session. In Express 23 attempt 2 it showed one new failure; Meta AI read the test file and fixed it, and the next unfiltered run passed 22/22. ESLint 10 (cut output: 11 failing against 12 before the first edit) and FEAT 13ef1c72 (only the 2 old failures) ended locally, which are the two shapes that derailed Z8 and Z10. Still to run: FEAT 3f2b9087 on Z13, Z12's third round, and the Z13 guard.
+The gateway's unfiltered run fired in every Z13 session and in no Z12 session. In Express 23 attempt 2 it showed one new failure; Meta AI read the test file and fixed it, and the next unfiltered run passed 22/22. ESLint 10 (cut output: 11 failing against 12 before the first edit) and FEAT 13ef1c72 (only the 2 old failures) ended locally, which are the two shapes that derailed Z8 and Z10. Z13's one failure was not caused by its mechanisms: its baseline ran before the first edit, no widened check fired (there was never a filtered pass), and no baseline ran after the compactions; the patch left two target tests failing. The CLIPPY guard run was replaced, at the owner's request and before its first task, by the full-mode arm of the delta comparison below, whose first round passed all 11 guard tasks on Muse. Conditions 1-5 hold: **Z13 is adopted**. It is on main with the Muse support and delta mode (c381cce).
 
 ### Queue and cancellation (Z5, CLIPPY)
 
@@ -363,7 +365,7 @@ On LLAMA_PROD a fresh chat was much worse than the long shared chat (below). On 
 
 Muse (`1807055946647697@bot`) is a second Meta AI bot in WhatsApp. As with CLIPPY, nothing here identifies the model behind it. Until December 1, every send to it from this linked device failed with "no active WASA root secret". Muse messages are encrypted under a per-chat root secret, which the phone creates when the user opens the Muse chat and syncs to linked devices; whatsmeow can store that secret but not create it. After the account owner opened the Muse chat on the phone once, the secret synced (checked read-only in the device store), and sends worked with the unchanged transport.
 
-Muse's replies differ from the regular bot's in four ways that needed gateway changes (branch `muse`, a0e5a2d, not on main):
+Muse's replies differ from the regular bot's in four ways that needed gateway changes (now on main):
 
 - **Reply format.** The text arrives as base64 JSON in `richResponseMessage.unifiedResponse.data`, as sections of Markdown text primitives, with no backend, model or quota metadata. The gateway read it as empty.
 - **Matching.** Every Muse reply targets the chat's root message instead of the prompt, so replies cannot be matched by target. Prompts go out one at a time, so the gateway takes the first reply chain that starts after its send. It no longer resends on silence for Muse, because a resend would start a second chain.
@@ -378,6 +380,19 @@ Muse's replies differ from the regular bot's in four ways that needed gateway ch
 Both first-trial failures ended on an announced step accepted as the final answer. MUSE-TRY2 used 16 Muse replies, a median of 4.1 s per reply. Claude Code was 2.1.328, the scorer was revision 11, and the fixtures were those of pre-registration 10.
 
 This trial is small and unsealed: all four are dev cases, and the two failures shaped the fixes. It shows that Muse works through the gateway, not that it beats CLIPPY. Muse's quota is unknown. A matched comparison with CLIPPY and a sealed group on Muse come next.
+
+### Delta mode (pre-registration 12)
+
+Meta AI keeps a WhatsApp chat's conversation on its side, but the gateway sent a full view of the session every turn (median 23,000 characters, up to 58,000), and reply time grew with prompt size (CLIPPY, short replies: 1.9 s under 5,000 characters, 5.6 s at 45,000-60,000). A probe (`scripts/probe_chat_memory.mjs`) planted a code word and a numbered block, then asked for them after two other turns: in the account's default bot chat, Muse, LLAMA_PROD and CLIPPY all recalled the word and quoted the requested line verbatim. A bot session tag made LLAMA_PROD memoryless and was ignored by CLIPPY and Muse, so delta mode keeps the task conversation in the default chat.
+
+With `WA_DELTA=1` the first turn of a session sends the full view and later turns send only what is new: Meta's last reply as Claude Code recorded it, the new tool results, the current read IDs and test state, the task, and a short format reminder. A hash chain over the transcript tells the gateway whether a request still extends what the chat has seen; otherwise (another session in between, native compaction, a resume) it sends the full view again. Tool calls are identified in the chain by the gateway's own ids, because Claude Code records them in a normalized form (an Edit gains `replace_all: false`, a Bash command loses a leading `cd` into its working directory); both of those broke the chain in live sessions before the fix.
+
+| Arm (Muse, gateway bench, A-B-B-A) | Pass | Median session | Characters sent per session | Delta turns |
+|---|---|---|---|---|
+| Full view every turn | 25/26 | 30 s | 177,756 | 0 of 175 |
+| Delta mode | 25/26 | 23 s | 38,784 | 124 of 150 |
+
+Both arms failed the same attempt (a multi-module feature's held-out requirement), and no delta failure came from missing context. The A/B ran on bench 8afada7; two later fixes (tool calls identified by id, and a fence repair for Muse replies) raised the share of delta turns further in a SWE-bench smoke session (10 of 12) and are not part of this comparison.
 
 ## Results on the LLAMA_PROD backend (November 13-15)
 
