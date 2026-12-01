@@ -645,6 +645,33 @@ test('the first call still runs when a reply also holds an EDIT line, a role mar
     /tool that does not exist \("Test"\)\. The tools are Read, Grep, Bash\. Run commands and tests with Bash/);
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"echo "done""}}]}', r, {matchedTurn: true}), /unescaped double quotes/);
 });
+test('a WRITE frame writes a whole file without JSON escaping, as the reply\'s first action', () => {
+  const schema = props => ({type: 'object', properties: props, required: Object.keys(props), additionalProperties: false});
+  const tools = [{name: 'Read', description: 'Read', input_schema: schema({file_path: {type: 'string'}})},
+    {name: 'Write', description: 'Write', input_schema: schema({file_path: {type: 'string'}, content: {type: 'string'}})},
+    {name: 'Bash', description: 'Bash', input_schema: schema({command: {type: 'string'}})}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Write the server'}], tools});
+  const fence = '\x60\x60\x60';
+  const code = 'import os\n\nclass App:\n    def __init__(self):\n        self.name = "app"\n';
+  const write = reply => parseReply(reply, r, {matchedTurn: true}).content.map(block => [block.name, block.input]);
+  const expected = [['Write', {file_path: '/app/server.py', content: code}]];
+  // Bare, with the file in a fence (quotes and __init__ need no escaping).
+  assert.deepEqual(write('WRITE /app/server.py\n' + fence + 'python\n' + code.trimEnd() + '\n' + fence + '\nEND'), expected);
+  // After prose and shown code, unfenced lines, with a planned next step after END.
+  assert.deepEqual(write('The server:\n' + fence + '\nclass App: pass\n' + fence + "\nLet's create it:\nWRITE /app/server.py\n" + code + 'END\nThen we run it:\n' +
+    fence + '\n{"type":"tool_use","name":"Bash","input":{"command":"python /app/server.py"}}\n' + fence), expected);
+  // The whole reply in one fence, the file in an inner fence.
+  assert.deepEqual(write(fence + '\nWRITE /app/server.py\n' + fence + 'python\n' + code + fence + '\nEND\n' + fence), expected);
+  // A call before the frame is the first action.
+  assert.deepEqual(write('{"type":"tool_use","name":"Read","input":{"file_path":"/app/a.py"}}\n\nWRITE /app/server.py\n' + code + 'END').map(([name]) => name), ['Read']);
+  // A later standalone END with no new header: the frame boundary is ambiguous.
+  assert.throws(() => write('WRITE /app/notes.txt\nfirst\nEND\nsecond\nEND'), /one WRITE frame/);
+  // Without a Write tool the frame is not a call.
+  const noWrite = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'x'}], tools: tools.filter(tool => tool.name !== 'Write')});
+  assert.throws(() => parseReply('WRITE /app/server.py\n' + code + 'END', noWrite, {matchedTurn: true}));
+  // A Write call broken by escaping is pointed at the frame.
+  assert.throws(() => write('{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"/app/a.py","content":"x = "a"\n"}}]}'), /WRITE path, then the file's lines/);
+});
 test('a later call missing its type in a tool-call reply is still a call', () => {
   const tools = ['Write', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
   const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Check it'}], tools});

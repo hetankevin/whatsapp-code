@@ -1693,14 +1693,52 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
 }
 
 function hasEarlierAction(prefix) {
-  return /(?:^|\n)[ \t]*(?:EDIT\b|REPLACE\b|FILE\b|[\[{]|\x60{3})|"(?:tool_use|request_id)"|"content"\s*:/.test(prefix);
+  return /(?:^|\n)[ \t]*(?:EDIT\b|REPLACE\b|FILE\b|WRITE[ \t]+\S|[\[{]|\x60{3})|"(?:tool_use|request_id)"|"content"\s*:/.test(prefix);
 }
+
+// Z24: a whole file without JSON escaping, the counterpart of the EDIT frame:
+//   WRITE path, the file's lines (best inside one fenced code block, which
+//   WhatsApp leaves intact), and END. LLAMA_PROD's Write calls failed on
+//   escaping (unescaped quotes, raw line breaks) and on WhatsApp rewriting
+//   unfenced code (__init__ arrives as *init*) in 9 of the 19 replies it had
+//   rejected on Terminal-Bench block 1. Only the first action runs, as for
+//   EDIT frames; nothing before the frame may be an action.
+function firstWriteFrame(text, request) {
+  if (!request.validators?.has('Write')) return;
+  const header = /(^|\n)[ \t]*WRITE[ \t]+\x60?([^\s\x60]+)\x60?[ \t]*\r?\n/.exec(text);
+  if (!header) return;
+  // The frame itself may sit inside a fence opened just before it.
+  const prefix = text.slice(0, header.index + header[1].length).replace(/(?:^|\n)[ \t]*\x60{3,}[\w+-]*[ \t]*$/, '');
+  if (hasEarlierAction(withoutIllustrations(prefix))) return;
+  let rest = text.slice(header.index + header[0].length), content;
+  const fence = /^[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*(?:\r?\n|$)/.exec(rest);
+  if (fence) {
+    content = fence[2];
+    rest = rest.slice(fence[0].length);
+    const end = /^(?:[ \t]*\r?\n)*[ \t]*END[ \t]*(?:\r?\n|$)/.exec(rest);
+    if (!end) throw repairableError('A WRITE frame needs END on its own line after the file\'s code block.');
+    rest = rest.slice(end[0].length);
+  } else {
+    const end = /(?:^|\r?\n)[ \t]*END[ \t]*(?:\r?\n|$)/.exec(rest);
+    if (!end) throw repairableError('A WRITE frame needs END on its own line after the file\'s lines.');
+    content = rest.slice(0, end.index);
+    rest = rest.slice(end.index + end[0].length);
+  }
+  // A later standalone END with no new header means the first END may be part of the file.
+  const laterEnd = /^[ \t]*END[ \t]*$/m.exec(rest), nextFrame = /^[ \t]*(?:EDIT|WRITE)[ \t]/m.exec(rest);
+  if (laterEnd && (!nextFrame || nextFrame.index > laterEnd.index)) {
+    throw repairableError('Reply with one WRITE frame ending at its first standalone END. If the file contains a line with only END, put the file\'s lines in one fenced code block.');
+  }
+  return {content: [{type: 'tool_use', name: 'Write', input: {file_path: header[2], content: content.endsWith('\n') ? content : content + '\n'}}]};
+}
+
+const WRITE_HINT = ' For a new file, send WRITE path, then the file\'s lines in one fenced code block, then END, outside JSON: no escaping is needed.';
 
 // A complete fenced block of plain code (a change shown as an illustration, not
 // an EDIT, REPLACE or FILE frame and not JSON) is removed.
 function withoutIllustrations(prefix) {
   return prefix.replace(/(^|\n)[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g,
-    (block, lead, fence, body) => /^[ \t]*(?:EDIT|REPLACE|FILE)\b|^[ \t]*(?:\{|\[[ \t]*(?:[{["\d-]|$))|"(?:tool_use|request_id)"|"content"\s*:/m.test(body) ? block : lead);
+    (block, lead, fence, body) => /^[ \t]*(?:EDIT|REPLACE|FILE|WRITE)\b|^[ \t]*(?:\{|\[[ \t]*(?:[{["\d-]|$))|"(?:tool_use|request_id)"|"content"\s*:/m.test(body) ? block : lead);
 }
 
 function parseReadOnlyEnvelope(text) {
@@ -1800,7 +1838,7 @@ function parseFirstReadOnlyCall(text) {
     // Z19: say why, instead of the generic protocol error (LLAMA_PROD showed a
     // change and then ran a test of it, twice in a row, on SWE-bench).
     if (Array.isArray(reply?.content) && reply.content.some(block => block?.type === 'tool_use')) {
-      throw repairableError('The code you showed in a code block was not applied: no file has changed. To make that change, send it as an EDIT frame, an Edit call, or a Write call for a new file first. Only Read, Grep, Glob, Edit or Write calls can follow code that is only shown.');
+      throw repairableError('The code you showed in a code block was not applied: no file has changed. To make that change, send it as an EDIT frame, an Edit call, or a Write call for a new file first. Only Read, Grep, Glob, Edit or Write calls can follow code that is only shown.' + WRITE_HINT);
     }
     return;
   }
@@ -2074,7 +2112,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   // A repeated END after a complete frame carries no source. Keep the first.
   let unwrapped = fence ? fence[2].trim() : original;
   // A stray END line after a JSON reply carries nothing.
-  if (!/^[ \t]*(?:EDIT|REPLACE)[ \t]/m.test(unwrapped)) unwrapped = unwrapped.replace(/\r?\n[ \t]*END[ \t]*$/, '').trim();
+  if (!/^[ \t]*(?:EDIT|REPLACE|WRITE)[ \t]/m.test(unwrapped)) unwrapped = unwrapped.replace(/\r?\n[ \t]*END[ \t]*$/, '').trim();
   const trimmed = /^[ \t]*(?:EDIT|REPLACE)[ \t]+\S+[ \t]+\d+/m.test(unwrapped)
     ? unwrapped.replace(/^END(?:[ \t]+END)+[ \t]*$/gm, 'END')
       .replace(/^(END(?:[ \t]+\S+)?)[ \t]*(?:\r?\n[ \t]*END[ \t]*)+$/gm, '$1')
@@ -2130,7 +2168,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
           try { obj = parseWrappedLineFrame(trimmed); }
           catch {
             obj = matchedTurn && request.choice.type === 'auto' && !request.editFiles
-              ? parseFirstReadOnlyCall(trimmed) ?? firstExplainedEdit(trimmed)
+              ? parseFirstReadOnlyCall(trimmed) ?? firstExplainedEdit(trimmed) ?? firstWriteFrame(trimmed, request)
               : undefined;
             if (!obj) obj = parseLiteralEditString(trimmed);
           }
@@ -2142,7 +2180,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
     // A plain answer can only finish a turn. It can never request a tool or
     // bypass validation for a reply that looks like the tool protocol.
     const startsWithJson = /^(?:\{|\[(?![^\]\n]+\](?:\(|\[)))/.test(trimmed);
-    const hasProtocolMarkers = /^[ \t]*(?:EDIT[ \t]+\S+[ \t]+\S+|FILE:[ \t]*\S|(?:REPLACE|FILE)[ \t]+\d|<<<(?:FILE|OLD|NEW|END)>|\x60{3,}json\b)|"(?:request_id|tool_use)"|"content"\s*:/im.test(trimmed);
+    const hasProtocolMarkers = /^[ \t]*(?:EDIT[ \t]+\S+[ \t]+\S+|WRITE[ \t]+\S+[ \t]*$|FILE:[ \t]*\S|(?:REPLACE|FILE)[ \t]+\d|<<<(?:FILE|OLD|NEW|END)>|\x60{3,}json\b)|"(?:request_id|tool_use)"|"content"\s*:/im.test(trimmed);
     // Meta AI's agent backend sometimes tries to run the listed tools itself,
     // fails, and answers that they are unavailable. Claude Code runs them.
     if (matchedTurn && !finalAttempt && request.choice.type === 'auto' && request.validators?.size &&
@@ -2170,9 +2208,11 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
     // Z19: say so when a JSON string holds unescaped double quotes (LLAMA_PROD
     // sent the same broken Edit three times after the generic message).
     if (unescapedQuote(trimmed)) {
-      throw repairableError('The JSON in the reply is invalid: a string value contains unescaped double quotes. Write each " inside a string as \\", or send an edit as an EDIT frame, which needs no escaping.');
+      throw repairableError('The JSON in the reply is invalid: a string value contains unescaped double quotes. Write each " inside a string as \\", or send an edit as an EDIT frame, which needs no escaping.' +
+        (/"name"\s*:\s*"Write"/.test(trimmed) ? WRITE_HINT : ''));
     }
-    throw repairableError('Meta AI did not return complete protocol JSON or a code frame.');
+    throw repairableError('Meta AI did not return complete protocol JSON or a code frame.' +
+      (/"name"\s*:\s*"Write"/.test(trimmed) && request.validators?.has('Write') ? WRITE_HINT : ''));
   }
   // The bot may omit the application ID only after WhatsApp has matched the
   // reply to the pending outbound message. An explicit stale ID always fails.
