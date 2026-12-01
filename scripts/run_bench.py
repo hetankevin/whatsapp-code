@@ -104,8 +104,8 @@ def main():
                         help='the gateway reply log (WA_REPLY_LOG), to record which backend answered')
     args = parser.parse_args()
     token = TOKEN_FILE.read_text().strip()
-    gateway_revision = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=Path(__file__).resolve().parent,
-                                      capture_output=True, text=True).stdout.strip()
+    runner_revision = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=Path(__file__).resolve().parent,
+                                     capture_output=True, text=True).stdout.strip()
     env = {**os.environ, 'HARBOR_TELEMETRY': '0', 'DOCKER_HOST': f'unix://{Path.home()}/.colima/evals/docker.sock',
            'PYTHONPATH': str(Path(__file__).resolve().parent),
            'ANTHROPIC_AUTH_TOKEN': token, **AGENT_ENV}
@@ -129,6 +129,10 @@ def main():
         health = gateway_health(token)
         if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
             sys.exit(f'gateway is not ready for {args.arm}: {health}')
+        # The gateway runs the copy in runtime/src (reload-gateway.sh copies it there);
+        # hash it the way reload-gateway.sh prints it on its "ready" line.
+        gateway_src = subprocess.run('shasum src/*.mjs | shasum', shell=True, cwd=EV / 'runtime',
+                                     capture_output=True, text=True).stdout[:12]
         offset = reply_log_offset()
         begin = time.time()
         print('running', job_name, 'quota wait', quota_wait, flush=True)
@@ -136,7 +140,8 @@ def main():
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         outcome = read_result(job_dir) or {'reward': None, 'exception': 'NoResult'}
         record = {'arm': args.arm, 'bench': args.bench, 'task': task, 'job': job_name,
-                  'seconds': round(time.time() - begin, 1), 'gateway_revision': gateway_revision,
+                  'seconds': round(time.time() - begin, 1), 'gateway_src': gateway_src,
+                  'runner_revision': runner_revision,
                   'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'),
                   'backends': backends_since(offset), **outcome}
         with open(args.jobs / 'results.jsonl', 'a') as out:
