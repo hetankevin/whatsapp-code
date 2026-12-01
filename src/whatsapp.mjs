@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } from './protocol.mjs';
 
 const MUSE = '1807055946647697@bot';
+const GENERATION_RETRY_DELAYS = [10000, 25000];
 const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.' +
   // Z20: Muse ran Terminal-Bench tasks in its own sandbox and reported that work
   // (December 1: 4 of 5 tasks). Say where the project is.
@@ -233,10 +234,19 @@ export class WhatsApp {
   repairOrReject(p) {
     if (this.pending !== p) return;
     const error = p.lastError;
-    if (error?.generationFailure && !p.retriedGeneration) {
-      p.retriedGeneration = true;
-      console.error('Meta AI could not generate a response; retrying that prompt once.');
-      return this.sendPrompt(p, p.prompt);
+    // Z21: Meta AI's "There was a problem generating a response" comes in bursts
+    // that mostly clear within 5-40 s (November 14-December 1: 19 bursts; a
+    // LLAMA Terminal-Bench session ended on four failures in 13 s). Retry twice,
+    // after a pause, well inside Claude Code's request timeout.
+    const delays = this.generationRetryDelays ?? GENERATION_RETRY_DELAYS;
+    if (error?.generationFailure && (p.generationRetries ?? 0) < delays.length) {
+      const delay = delays[p.generationRetries ?? 0];
+      p.generationRetries = (p.generationRetries ?? 0) + 1;
+      console.error(`Meta AI could not generate a response; retrying that prompt in ${delay / 1000} s.`);
+      if (!delay) return this.sendPrompt(p, p.prompt);
+      clearTimeout(p.generationRetry);
+      p.generationRetry = setTimeout(() => { if (this.pending === p) this.sendPrompt(p, p.prompt); }, delay);
+      return;
     }
     // Z17: an answer a reminder rejected stands if the repair is unusable.
     if (error?.fallback) p.fallback = error.fallback;

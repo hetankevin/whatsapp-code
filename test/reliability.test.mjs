@@ -26,6 +26,7 @@ function transportFixture(tools = [], request = prepare({tools, system:'Use this
   const w = Object.create(WhatsApp.prototype);
   const writes=[];let resolved, rejected;
   w.child = {stdin:{write:line=>writes.push(JSON.parse(line))}};
+  w.generationRetryDelays = [0, 0];
   w.pending = {id:'original',request,prompt:request.prompt,messageIds:new Set(),repairCount:0,
     resolve:value=>{resolved=value},reject:error=>{rejected=error}};
   return {w,request,writes,get resolved(){return resolved},get rejected(){return rejected}};
@@ -49,7 +50,7 @@ test('format repair is bounded', async () => {
   assert.equal(f.writes.length,1);assert.match(f.rejected.message,/JSON/);
 });
 
-test('a Meta AI generation failure retries the current prompt just once', async () => {
+test('a Meta AI generation failure retries the current prompt twice, after a pause by default', async () => {
   const f = transportFixture();
   const message = (target, conversation) => f.w.event({event:'message',id:target + '-reply',
     target,edit:'full',message:{conversation}});
@@ -64,9 +65,20 @@ test('a Meta AI generation failure retries the current prompt just once', async 
   assert.equal(f.rejected, undefined);
   assert.equal(f.resolved, undefined);
   await message(id, failure);
+  assert.equal(f.rejected, undefined);
+  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes[1].prompt, f.request.prompt);
+  await message(f.writes[1].id, failure);
   assert.equal(f.rejected.status, 503);
   assert.match(f.rejected.message, /WhatsApp Meta AI could not generate a response/);
-  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes.length, 2);
+  // By default the retries wait (10 s, then 25 s); a short pause here.
+  const paused = transportFixture();
+  paused.w.generationRetryDelays = [30, 30];
+  await paused.w.event({event:'message',id:'f1',target:'original',edit:'full',message:{conversation:failure}});
+  assert.equal(paused.writes.length, 0);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(paused.writes.length, 1);
 
   const other = transportFixture();
   await other.w.event({event:'message',id:'failed',target:'original',edit:'full',message:{conversation:'Something went wrong. Please try again.'}});

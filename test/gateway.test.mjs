@@ -600,6 +600,11 @@ test('the first call still runs when a reply also holds an EDIT line, a role mar
   // Repairs name the problem.
   const shown = 'The fix:\n' + fence + '\ndef f(x):\n    return x + 1\n' + fence + '\nTest it:\n' + fence + '\n{"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}}\n' + fence;
   assert.throws(() => parseReply(shown, r, {matchedTurn: true}), /code you showed in a code block was not applied/);
+  // Z21: a Write (or Edit) after shown code makes the change itself.
+  const tools2 = [...tools, {name: 'Write', description: 'Write', input_schema: {type: 'object', properties: {file_path: {type: 'string'}, content: {type: 'string'}}, required: ['file_path', 'content'], additionalProperties: false}}];
+  const r2 = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Write extract.js'}], tools: tools2});
+  const write = 'The program:\n' + fence + '\nconst fs = require("fs");\n' + fence + '\nHere is how we create it:\n' + fence + '\n{"type":"tool_use","name":"Write","input":{"file_path":"/app/extract.js","content":"const fs = require(\\"fs\\");\\n"}}\n' + fence;
+  assert.deepEqual(names(parseReply(write, r2, {matchedTurn: true})), ['Write']);
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Test","input":{"test_command":"pytest"}}]}', r, {matchedTurn: true}),
     /tool that does not exist \("Test"\)\. The tools are Read, Grep, Bash\. Run commands and tests with Bash/);
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"echo "done""}}]}', r, {matchedTurn: true}), /unescaped double quotes/);

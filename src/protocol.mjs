@@ -9,6 +9,7 @@ export class GatewayError extends Error {
 }
 
 const READ_ONLY_TOOLS = new Set(['Read', 'Glob', 'Grep']);
+const FILE_CHANGE_TOOLS = new Set(['Edit', 'Write']);
 const stackFramePattern = /^(?:[ \t]+at[ \t]+(?:[^\n(]+\()?|(?=\/))((?:\.{1,2}\/|\/)?[\w./@+-]+\.[cm]?[jt]sx?):(\d+)(?::\d+)?\)?[ \t]*$/gm;
 
 // Claude Code prefixes text Read results with their source line numbers.
@@ -1792,12 +1793,14 @@ function parseFirstReadOnlyCall(text) {
     if (Array.isArray(reply)) reply = {content: reply};
   }
   if (illustrated) {
+    // Z21: Write and Edit make the change themselves, so they may follow shown
+    // code (LLAMA_PROD showed a new file's code, then wrote it, on Terminal-Bench).
     if (Array.isArray(reply?.content) && reply.content.length &&
-      reply.content.every(block => block?.type === 'tool_use' && READ_ONLY_TOOLS.has(block.name))) return reply;
+      reply.content.every(block => block?.type === 'tool_use' && (READ_ONLY_TOOLS.has(block.name) || FILE_CHANGE_TOOLS.has(block.name)))) return reply;
     // Z19: say why, instead of the generic protocol error (LLAMA_PROD showed a
     // change and then ran a test of it, twice in a row, on SWE-bench).
     if (Array.isArray(reply?.content) && reply.content.some(block => block?.type === 'tool_use')) {
-      throw repairableError('The code you showed in a code block was not applied: no file has changed. To make that change, send it as an EDIT frame (or an Edit call) first. Only Read, Grep or Glob calls can follow code that is only shown.');
+      throw repairableError('The code you showed in a code block was not applied: no file has changed. To make that change, send it as an EDIT frame, an Edit call, or a Write call for a new file first. Only Read, Grep, Glob, Edit or Write calls can follow code that is only shown.');
     }
     return;
   }
