@@ -1115,13 +1115,28 @@ function stable(value) {
   return JSON.stringify(value ?? null);
 }
 
-function messageDigest(message) {
+// Claude Code records a tool call with its schema defaults filled in (Edit
+// gains "replace_all": false), so inputs are compared without values equal to
+// the tool's declared default.
+function withoutDefaults(input, defaults) {
+  if (!defaults || !input || typeof input !== 'object') return input;
+  return Object.fromEntries(Object.entries(input).filter(([key, value]) =>
+    !(key in defaults) || stable(value) !== stable(defaults[key])));
+}
+
+export function toolDefaults(tools) {
+  return Object.fromEntries((tools ?? []).map(tool => [tool.name, Object.fromEntries(
+    Object.entries(tool.input_schema?.properties ?? {}).filter(([, schema]) => schema && 'default' in schema)
+      .map(([key, schema]) => [key, schema.default]))]));
+}
+
+function messageDigest(message, defaults = {}) {
   const blocks = typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content ?? [];
   // Only what the conversation means is hashed: Claude Code adds fields such
   // as cache_control to earlier blocks between requests.
   const parts = blocks.flatMap(block => {
     if (block.type === 'text') return (block.text ?? '').trim() ? ['t' + block.text.trim()] : [];
-    if (block.type === 'tool_use') return ['u' + block.id + '\0' + block.name + '\0' + stable(block.input)];
+    if (block.type === 'tool_use') return ['u' + block.id + '\0' + block.name + '\0' + stable(withoutDefaults(block.input, defaults[block.name]))];
     if (block.type === 'tool_result') {
       const result = typeof block.content === 'string' ? block.content
         : stable((block.content ?? []).map(part => part.type === 'text' ? part.text : part.type));
@@ -1132,8 +1147,8 @@ function messageDigest(message) {
   return message.role + '\x01' + parts.join('\x02');
 }
 
-export function extendChain(previous, message) {
-  return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message)).digest('hex');
+export function extendChain(previous, message, defaults) {
+  return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message, defaults)).digest('hex');
 }
 
 function withoutStockAttribution(messages) {
@@ -1230,8 +1245,9 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     }
     return {role: m.role, content: content(m.content, m.role === 'user' ? readIds : undefined, snapshots, editedView, testNotes)};
   });
+  const defaults = toolDefaults(tools);
   const chain = [];
-  for (const message of transcript) chain.push(extendChain(chain.at(-1), message));
+  for (const message of transcript) chain.push(extendChain(chain.at(-1), message, defaults));
   // The full view below may shorten old outputs in place to fit WhatsApp; a
   // delta shows the newest turns as they are.
   const rendered = structuredClone(messages);
@@ -1606,7 +1622,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, toolDefaults: defaults};
 }
 
 function hasEarlierAction(prefix) {

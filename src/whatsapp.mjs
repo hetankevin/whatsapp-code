@@ -303,7 +303,7 @@ export class WhatsApp {
   remember(request, plan, reply) {
     if (plan.owner) {
       this.chat = {owner: plan.owner, seen: request.chain.length + 1,
-        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content})};
+        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content}, request.toolDefaults)};
     }
     return reply;
   }
