@@ -200,6 +200,47 @@ function parseJSON(text) {
 // parallel tool calls. Otherwise only the first envelope is kept, so a later
 // action sees the result of the earlier one first.
 const readOnlyTools = new Set(['Read', 'Grep', 'Glob']);
+// LLAMA_PROD often sends a tool call as a bare {"type":"tool_use",...} object,
+// alone, after prose, or in a fence, without the {"content":[...]} envelope.
+// In a reply with no envelope at all, wrap each balanced bare call in one, so
+// the usual rules (including the limits on calls that follow prose) apply.
+function envelopBareCalls(text) {
+  if (/"content"\s*:/.test(text) || !/\{\s*"type"\s*:\s*"tool_use"/.test(text)) return text;
+  let out = '', i = 0;
+  while (i < text.length) {
+    const start = text.slice(i).search(/\{\s*"type"\s*:\s*"tool_use"/);
+    if (start < 0) break;
+    const from = i + start;
+    let depth = 0, quoted = false, end = -1;
+    for (let j = from; j < text.length; j++) {
+      const c = text[j];
+      if (quoted) { if (c === '\\') j++; else if (c === '"') quoted = false; }
+      else if (c === '"') quoted = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { end = j; break; }
+    }
+    if (end < 0) break;
+    // Calls already inside a bare array ([{...}, {...}]) are handled as an array.
+    const inArray = /[[,]\s*$/.test(text.slice(0, from));
+    out += text.slice(i, from) + (inArray ? text.slice(from, end + 1) : '{"content":[' + text.slice(from, end + 1) + ']}');
+    i = end + 1;
+  }
+  return out + text.slice(i);
+}
+
+// The first balanced {...} or [...] at the start of text, or undefined.
+function firstJSONValue(text) {
+  if (!/^[{[]/.test(text)) return;
+  let depth = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) return text.slice(0, i + 1);
+  }
+}
+
 function concatenatedEnvelopes(text) {
   if (!text.startsWith('{')) return;
   const parts = [];
@@ -1657,8 +1698,18 @@ function parseFirstReadOnlyCall(text) {
     // A complete JSON line can precede prose that speculates about later
     // edits or tests. Only consider the first action in the reply.
     const paragraph = /\r?\n[ \t]*\r?\n/.exec(candidate);
-    if (!paragraph) return;
-    reply = parseReadOnlyEnvelope(candidate.slice(0, paragraph.index));
+    try {
+      if (!paragraph) throw new Error('no paragraph');
+      reply = parseReadOnlyEnvelope(candidate.slice(0, paragraph.index));
+    } catch (error) {
+      // Only a broken closing fence may follow the value (}}``` then ```).
+      const value = firstJSONValue(candidate);
+      if (!value || !/^[\s\x60]*$/.test(candidate.slice(value.length))) { if (paragraph) throw error; return; }
+      try { reply = parseReadOnlyEnvelope(value); } catch { if (paragraph) throw error; return; }
+      // This rescue is for tool calls; a text envelope here stays a protocol error.
+      const blocks = Array.isArray(reply) ? reply : reply?.content;
+      if (!Array.isArray(blocks) || !blocks.some(block => block?.type === 'tool_use')) { if (paragraph) throw error; return; }
+    }
     if (Array.isArray(reply)) reply = {content: reply};
   }
   // Prose followed by a text-only envelope is a final answer.
@@ -1904,7 +1955,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   const trimmed = /^[ \t]*(?:EDIT|REPLACE)[ \t]+\S+[ \t]+\d+/m.test(unwrapped)
     ? unwrapped.replace(/^END(?:[ \t]+END)+[ \t]*$/gm, 'END')
       .replace(/^(END(?:[ \t]+\S+)?)[ \t]*(?:\r?\n[ \t]*END[ \t]*)+$/gm, '$1')
-    : unwrapped;
+    : envelopBareCalls(unwrapped);
   if (!trimmed) throw repairableError('Meta AI returned no content.');
   // Consumer WhatsApp supplies no tokenizer counts. These are estimates, not billing data.
   const usage = {input_tokens: Math.ceil((request.fullChars ?? request.prompt.length) / 4), output_tokens: Math.ceil(raw.length / 4)};

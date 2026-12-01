@@ -504,3 +504,17 @@ test('an unfenced Muse reply with * or _ is asked for once more inside a fence',
   await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
   assert.equal(resolved.content[0].input.file_path, 'src/*x*.js');
 });
+test('a bare tool_use object, alone, fenced after prose, or with a broken closing fence, is a tool call', () => {
+  const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}, offset: {type: 'number'}, limit: {type: 'number'}}, required: ['file_path'], additionalProperties: false}},
+    {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Find the bug'}], tools});
+  const call = '{"type": "tool_use", "name": "Read", "input": {"file_path": "/testbed/a.py", "offset": 10, "limit": 50}}';
+  const fence = '\x60\x60\x60';
+  for (const text of [call, 'Let us read the code first.\n\n' + fence + '\n' + call + '\n' + fence,
+    'We will use Grep.\n\n' + fence + '\n{"type": "tool_use", "name": "Grep", "input": {"pattern": "def f", "path": "/testbed"}}' + fence + '\n' + fence]) {
+    const reply = parseReply(text, r, {matchedTurn: true});
+    assert.equal(reply.content.length, 1); assert.equal(reply.content[0].type, 'tool_use');
+  }
+  // Two actions joined by prose stay ambiguous, and a text envelope is not rescued as a call.
+  assert.throws(() => parseReply('First ' + call + ' then ' + call, r, {matchedTurn: true}));
+});
