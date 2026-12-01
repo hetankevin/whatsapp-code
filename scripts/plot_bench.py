@@ -73,7 +73,13 @@ def refresh():
     keep = ('arm', 'bench', 'task', 'job', 'reward', 'exception', 'seconds', 'gateway_src', 'runner_revision',
             'claude_version', 'backends', 'started_at', 'finished_at')
     rows = [json.loads(line) for line in (EV / 'bench/jobs/results.jsonl').read_text().splitlines() if line.strip()]
-    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep if k in r}) + '\n' for r in rows))
+    for r in rows:
+        # Failed before Claude Code first called the model: harbor's agent-setup
+        # timeout, or the apt install of the old setup exiting non-zero.
+        r['setup_failed'] = r.get('exception') == 'AgentSetupTimeoutError' or (
+            r.get('exception') == 'NonZeroAgentExitCodeError' and 'apt-get' in (r.get('exception_message') or ''))
+    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed',) if k in r}) + '\n'
+                                     for r in rows))
     out = []
     for arm in ARMS:
         for path in sorted((EV / 'wa-eval.g8Qrqn/bugsjs' / f'BJS-{arm.upper()}').glob('*-r1.json')):
@@ -88,7 +94,8 @@ def refresh():
 
 
 def ours(bench):
-    """Per arm: (solved, attempted). A pre-registered rerun (job label) replaces the original attempt."""
+    """Per arm: (solved, attempted). A pre-registered rerun (job label) replaces the original attempt;
+    a task whose agent setup failed never reached the model and is not an attempt."""
     result = {}
     if bench == 'bugsjs':
         rows = [json.loads(l) for l in BUGSJS_RESULTS.read_text().splitlines()] if BUGSJS_RESULTS.exists() else []
@@ -108,6 +115,8 @@ def ours(bench):
         if key not in final or rerun:
             final[key] = r
     for (arm, _), r in final.items():
+        if r.get('setup_failed'):
+            continue
         solved, total = result.get(arm, (0, 0))
         result[arm] = (solved + (r.get('reward') == 1.0), total + 1)
     return result
