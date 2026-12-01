@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-label="Terminal-Bench 2.1">
+<title>Terminal-Bench 2.1</title>
+<desc>Fable 5 xhigh (Claude Code): 83.8; GPT-5.5 xhigh (Codex): 83.2; Muse Spark 1.2 (Muse Code): 82.9; Claude Opus 4.8 high (Claude Code): 78.9; Muse Spark 1.1 (mini-SWE-agent): 76.2; Gemini 3.1 Pro (Gemini CLI): 65.8; Muse agent (Claude Code via WhatsApp): 50.0; Meta AI (Llama) (Claude Code via WhatsApp): 13.3</desc>
+<rect x="0.5" y="0.5" width="959" height="639" rx="14" fill="#fcfcfb" stroke="#e4e3df"/>
+<text x="32" y="56" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif" font-size="30" fill="#0b0b0b">Terminal-Bench 2.1</text>
+<text x="32" y="86" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#52514e">% of tasks passed · ours: 30 of the 76 non-security tasks, one attempt · published: 89 tasks × 5</text>
+<g font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<circle cx="38" cy="119" r="6" fill="#2a78d6"/>
+<text x="50" y="124" font-size="14" fill="#2b2a28">This work: Claude Code via WhatsApp</text>
+<circle cx="330.0" cy="119" r="6" fill="#eb6834"/>
+<text x="342.0" y="124" font-size="14" fill="#2b2a28">Published: Meta models</text>
+<circle cx="528.4" cy="119" r="6" fill="#1baf7a"/>
+<text x="540.4" y="124" font-size="14" fill="#2b2a28">Published: other models</text>
+<line x1="64" y1="420.0" x2="928" y2="420.0" stroke="#d9d8d3" stroke-dasharray="2 4"/>
+<text x="54" y="424.0" text-anchor="end" font-size="12" fill="#77766f">0</text>
+<line x1="64" y1="357.5" x2="928" y2="357.5" stroke="#d9d8d3" stroke-dasharray="2 4"/>
+<text x="54" y="361.5" text-anchor="end" font-size="12" fill="#77766f">25</text>
+<line x1="64" y1="295.0" x2="928" y2="295.0" stroke="#d9d8d3" stroke-dasharray="2 4"/>
+<text x="54" y="299.0" text-anchor="end" font-size="12" fill="#77766f">50</text>
+<line x1="64" y1="232.5" x2="928" y2="232.5" stroke="#d9d8d3" stroke-dasharray="2 4"/>
+<text x="54" y="236.5" text-anchor="end" font-size="12" fill="#77766f">75</text>
+<line x1="64" y1="170.0" x2="928" y2="170.0" stroke="#d9d8d3" stroke-dasharray="2 4"/>
+<text x="54" y="174.0" text-anchor="end" font-size="12" fill="#77766f">100</text>
+<path d="M86.0,420 V214.5 Q86.0,210.5 90.0,210.5 H146.0 Q150.0,210.5 150.0,214.5 V420 Z" fill="#1baf7a"/>
+<text x="118.0" y="202.5" text-anchor="middle" font-size="15" fill="#2b2a28">83.8</text>
+<text transform="translate(123.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28"><tspan x="0" dy="0">Fable 5 xhigh</tspan><tspan x="0" dy="15" fill="#77766f">Claude Code</tspan></text>
+<path d="M194.0,420 V216.0 Q194.0,212.0 198.0,212.0 H254.0 Q258.0,212.0 258.0,216.0 V420 Z" fill="#1baf7a"/>
+<text x="226.0" y="204.0" text-anchor="middle" font-size="15" fill="#2b2a28">83.2</text>
+<text transform="translate(231.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28"><tspan x="0" dy="0">GPT-5.5 xhigh</tspan><tspan x="0" dy="15" fill="#77766f">Codex</tspan></text>
+<path d="M302.0,420 V216.8 Q302.0,212.8 306.0,212.8 H362.0 Q366.0,212.8 366.0,216.8 V420 Z" fill="#eb6834"/>
+<text x="334.0" y="204.8" text-anchor="middle" font-size="15" fill="#2b2a28">82.9</text>
+<text transform="translate(339.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28"><tspan x="0" dy="0">Muse Spark 1.2</tspan><tspan x="0" dy="15" fill="#77766f">Muse Code</tspan></text>
+<path d="M410.0,420 V226.8 Q410.0,222.8 414.0,222.8 H470.0 Q474.0,222.8 474.0,226.8 V420 Z" fill="#1baf7a"/>
+<text x="442.0" y="214.8" text-anchor="middle" font-size="15" fill="#2b2a28">78.9</text>
+<text transform="translate(447.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28"><tspan x="0" dy="0">Claude Opus 4.8 high</tspan><tspan x="0" dy="15" fill="#77766f">Claude Code</tspan></text>
+<path d="M518.0,420 V233.5 Q518.0,229.5 522.0,229.5 H578.0 Q582.0,229.5 582.0,233.5 V420 Z" fill="#eb6834"/>
+<text x="550.0" y="221.5" text-anchor="middle" font-size="15" fill="#2b2a28">76.2</text>
+<text transform="translate(555.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28"><tspan x="0" dy="0">Muse Spark 1.1</tspan><tspan x="0" dy="15" fill="#77766f">mini-SWE-agent</tspan></text>
+<path d="M626.0,420 V259.5 Q626.0,255.5 630.0,255.5 H686.0 Q690.0,255.5 690.0,259.5 V420 Z" fill="#1baf7a"/>
+<text x="658.0" y="247.5" text-anchor="middle" font-size="15" fill="#2b2a28">65.8</text>
+<text transform="translate(663.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28"><tspan x="0" dy="0">Gemini 3.1 Pro</tspan><tspan x="0" dy="15" fill="#77766f">Gemini CLI</tspan></text>
+<path d="M734.0,420 V299.0 Q734.0,295.0 738.0,295.0 H794.0 Q798.0,295.0 798.0,299.0 V420 Z" fill="#2a78d6"/>
+<line x1="766.0" y1="343.2" x2="766.0" y2="246.8" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="761.0" y1="343.2" x2="771.0" y2="343.2" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="761.0" y1="246.8" x2="771.0" y2="246.8" stroke="#0b0b0b" stroke-width="1.5"/>
+<text x="766.0" y="238.8" text-anchor="middle" font-size="15" font-weight="600" fill="#2b2a28">50</text>
+<text transform="translate(771.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28" font-weight="600"><tspan x="0" dy="0">Muse agent</tspan><tspan x="0" dy="15" fill="#77766f">Claude Code via WhatsApp</tspan><tspan x="0" dy="15" fill="#77766f">11/22</tspan></text>
+<path d="M842.0,420 V390.7 Q842.0,386.7 846.0,386.7 H902.0 Q906.0,386.7 906.0,390.7 V420 Z" fill="#2a78d6"/>
+<line x1="874.0" y1="406.7" x2="874.0" y2="345.8" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="869.0" y1="406.7" x2="879.0" y2="406.7" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="869.0" y1="345.8" x2="879.0" y2="345.8" stroke="#0b0b0b" stroke-width="1.5"/>
+<text x="874.0" y="337.8" text-anchor="middle" font-size="15" font-weight="600" fill="#2b2a28">13</text>
+<text transform="translate(879.0,438) rotate(-40)" text-anchor="end" font-size="13" fill="#2b2a28" font-weight="600"><tspan x="0" dy="0">Meta AI (Llama)</tspan><tspan x="0" dy="15" fill="#77766f">Claude Code via WhatsApp</tspan><tspan x="0" dy="15" fill="#77766f">4/30</tspan></text>
+<text x="32" y="620" font-size="12" fill="#77766f">Not drawn, fewer than 5 tasks: Muse (before Dec 1 change) 1/1</text>
+</g>
+</svg>

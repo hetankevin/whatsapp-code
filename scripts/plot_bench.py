@@ -40,6 +40,8 @@ ARMS = {'muse': 'Muse (before Dec 1 change)', 'muse-agent': 'Muse agent', 'llama
 # runs after that are a different backend and are reported as their own arm.
 MUSE_CHANGE = '2026-12-01T17:10:56'  # after MUSE's last ordinary session (build-pmars ended 17:10:55Z); regex-log, started 17:10:58Z, got the first sandbox answer
 
+MIN_N = 5  # fewest attempts for an arm to get a bar
+
 # (harness, model, % score, group, source key in docs/PUBLISHED.md)
 PUBLISHED = {
     'swe': [
@@ -143,8 +145,12 @@ def esc(s):
 def chart(bench, t):
     measured = ours(bench)
     bars = [(f'{h} +', m, v, g, None) for h, m, v, g, _ in PUBLISHED[bench]]
+    small = []
     for arm, (k, n) in measured.items():
-        if n:
+        # A bar from a handful of tasks reads as a score it is not; list it in a note instead.
+        if 0 < n < MIN_N:
+            small.append(f'{ARMS[arm]} {k}/{n}')
+        if n >= MIN_N:
             tag = ' (provisional)' if arm == 'clippy' else ''
             bars.append(('Claude Code via WhatsApp +', ARMS[arm] + tag, 100 * k / n, 'ours', (k, n)))
     bars.sort(key=lambda b: -b[2])
@@ -192,6 +198,8 @@ def chart(bench, t):
                      f'fill="{t["label"]}"{weight}>{spans}</text>')
     n = max((c[1] for c in measured.values()), default=0)
     title, subtitle = TITLES[bench]
+    note = (f'<text x="32" y="{height - 20}" font-size="12" fill="{t["note"]}">Not drawn, fewer than {MIN_N} tasks: '
+            f'{esc(", ".join(small))}</text>') if small else ''
     desc = '; '.join(f'{m} ({h.rstrip(" +")}): {v:.1f}' for h, m, v, g, c in bars)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="{esc(title)}">
 <title>{esc(title)}</title>
@@ -201,6 +209,7 @@ def chart(bench, t):
 <text x="32" y="86" font-family="{SANS}" font-size="14" fill="{t['sub']}">{esc(subtitle.format(n=n))}</text>
 <g font-family="{SANS}">
 {chr(10).join(parts)}
+{note}
 </g>
 </svg>
 '''
