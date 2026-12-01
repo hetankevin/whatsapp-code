@@ -35,7 +35,10 @@ THEMES = {
     'dark': dict(card='#1a1a19', border='#33332f', title='#f0efec', sub='#c3c2b7', label='#e2e1da',
                  grid='#3b3b37', note='#9d9c93', whisker='#f0efec', mode=2),
 }
-ARMS = {'muse': 'Muse', 'llama': 'Meta AI (Llama)', 'clippy': 'Meta AI (CLIPPY)'}
+ARMS = {'muse': 'Muse (before Dec 1 change)', 'muse-agent': 'Muse agent', 'llama': 'Meta AI (Llama)', 'clippy': 'Meta AI (CLIPPY)'}
+# Meta turned Muse into an agent at about 12:11-12:15 EST on December 1 (HANDOFF): its
+# runs after that are a different backend and are reported as their own arm.
+MUSE_CHANGE = '2026-12-01T17:10:56'  # after MUSE's last ordinary session (build-pmars ended 17:10:55Z); regex-log, started 17:10:58Z, got the first sandbox answer
 
 # (harness, model, % score, group, source key in docs/PUBLISHED.md)
 PUBLISHED = {
@@ -110,8 +113,10 @@ def ours(bench):
     for r in rows:
         if r['bench'] != bench:
             continue
+        if r['arm'] == 'muse' and (r.get('started_at') or '') >= MUSE_CHANGE:
+            r = {**r, 'arm': 'muse-agent'}
         key = (r['arm'], r['task'])
-        rerun = r['job'] != f"{r['arm']}-{bench}-{r['task']}"
+        rerun = not r['job'].endswith(f"-{bench}-{r['task']}")
         if key not in final or rerun:
             final[key] = r
     for (arm, _), r in final.items():
