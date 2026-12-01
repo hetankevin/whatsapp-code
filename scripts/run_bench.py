@@ -70,7 +70,11 @@ def harbor_command(args, task, job_name):
                '--base-url', 'http://host.docker.internal:8787',
                '--ak', f'version={CLAUDE_VERSION}', '--ak', 'permission_mode=dontAsk',
                '--ak', 'allowed_tools=Glob,Grep,Read,Edit,Write,Bash', '--ak', 'disable_web_search=true',
-               '-o', str(args.jobs), '--job-name', job_name, '-n', '1', '-y', '--delete']
+               '-o', str(args.jobs), '--job-name', job_name, '-n', '1', '-y', '--delete',
+               # Agent setup apt-installs nodejs and npm in every container, which
+               # took 85-360 s on December 1 and then hit harbor's 360 s limit on
+               # 5 tasks in a row. Setup ends before the model is first called.
+               '--agent-setup-timeout-multiplier', '3']
     for name, value in AGENT_ENV.items():
         command += ['--ae', f'{name}={value}']
     # Terminal-Bench 2.1 runs with its own time limits (10 minutes to 3.3 hours),
