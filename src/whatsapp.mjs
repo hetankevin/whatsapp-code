@@ -51,12 +51,12 @@ export class WhatsApp {
     this.silences = 0;
     this.fallback = fallback;
     this.standardUntil = 0;
-    // Delta mode: one Meta AI chat per Claude Code session, sent only what is
-    // new after its first turn (see prepare's deltaPrompt). Per session: the
-    // chat generation, how much of the transcript it has seen, and the chain
-    // hash at that point.
+    // Delta mode: after the full view, the default bot chat is sent only what
+    // is new (see prepare's deltaPrompt and plan below). this.chat records which
+    // Claude Code session it continues, how much of that transcript it has seen,
+    // and the chain hash at that point.
     this.delta = process.env.WA_DELTA === '1';
-    this.sessions = new Map();
+    this.chat = null;
     this.ready = false;
     this.stateDir = stateDir;
     this.timeout = timeout;
@@ -182,7 +182,7 @@ export class WhatsApp {
     const record = {time: new Date().toISOString(), request: p.request.requestId, attempt: p.repairCount,
       edit: edit ?? null, prompt_chars: p.prompt?.length, tools: [...(p.request.validators?.keys() ?? [])],
       reads: p.request.editableReads, latency_ms: p.sentAt ? Date.now() - p.sentAt : null, error: error?.message ?? null, meta: botMeta(message),
-      ...(p.plan?.generation !== undefined ? {mode: p.plan.delta ? 'delta' : 'full', generation: p.plan.generation} : {}),
+      ...(p.plan?.owner ? {mode: p.plan.delta ? 'delta' : 'full'} : {}),
       accepted: reply ? reply.content.map(b => b.type === 'tool_use' ? b.name : 'text') : null, text};
     try { appendFileSync(file, JSON.stringify(record) + '\n', {mode: 0o600}); } catch {}
   }
@@ -265,36 +265,45 @@ export class WhatsApp {
     // Muse's text outside code is rewritten into WhatsApp formatting (* and _
     // change), which corrupts code and JSON; inside a fence it arrives intact.
     const sent = this.bot === MUSE && p.request.validators?.size ? prompt + MUSE_FORMAT : prompt;
-    const session = p.session ?? p.request.sessionKey;
+    // null: the default bot chat, untagged (delta mode's task conversation).
+    const session = p.session === undefined ? p.request.sessionKey : p.session;
     const message = {id, prompt: sent, ...(session ? {session} : {}), ...(standard ? {caps: 'none'} : {})};
     this.child.stdin.write(JSON.stringify(message)+'\n', err => {
       if (err && this.pending === p && p.id === id) p.reject(err);
     });
   }
-  // Which chat a request goes to, and whether it needs the full view.
+  // Whether a request can go as a delta, and where it goes. Probed on
+  // December 1 (scripts/probe_chat_memory.mjs): the account's default bot chat
+  // keeps its conversation on all three backends (Muse, LLAMA_PROD, CLIPPY);
+  // a session tag gives a memoryless chat on LLAMA_PROD and is ignored by
+  // CLIPPY and Muse. So the task conversation stays in the default chat, one
+  // Claude Code session at a time can extend it, and anything else in between
+  // means the next turn resends the full view.
   plan(request) {
     if (request.botSession) return {prompt: request.prompt, session: request.botSession};
     if (!this.delta || !request.sessionKey) return {prompt: request.prompt};
-    const key = request.sessionKey;
-    // Titles, compaction summaries and fixed-file prompts are self-contained:
-    // their own chat, so they never interleave with the task's conversation.
-    if (!request.deltaPrompt || !request.chain?.length) return {prompt: request.prompt, session: key + '.side'};
-    const state = this.sessions.get(key);
-    if (state && state.seen <= request.chain.length && request.chain[state.seen - 1] === state.hash) {
-      const prompt = request.deltaPrompt(state.seen);
-      if (prompt) return {prompt, session: key + '.' + state.generation, generation: state.generation, delta: true};
+    // Titles, compaction summaries and fixed-file prompts are self-contained.
+    // Tagged, they stay out of the default chat on LLAMA_PROD; elsewhere they
+    // land in it, so the chat no longer continues the task exactly.
+    if (!request.deltaPrompt || !request.chain?.length) {
+      this.chat = null;
+      return {prompt: request.prompt, session: request.sessionKey + '.side'};
     }
-    // First turn, or the transcript no longer extends what the chat has seen
-    // (native compaction, a resume, an edited history): a fresh chat.
-    const generation = state ? state.generation + 1 : 0;
-    return {prompt: request.prompt, session: key + '.' + generation, generation, delta: false};
+    const chat = this.chat;
+    if (chat?.owner === request.sessionKey && chat.seen <= request.chain.length && request.chain[chat.seen - 1] === chat.hash) {
+      const prompt = request.deltaPrompt(chat.seen);
+      if (prompt) return {prompt, session: null, owner: request.sessionKey, delta: true};
+    }
+    // First turn, another session in between, or a transcript that no longer
+    // extends what the chat saw (native compaction, a resume): the full view.
+    return {prompt: request.prompt, session: null, owner: request.sessionKey, delta: false};
   }
   // After Meta's reply the chat has seen the transcript and that reply,
   // recorded the way Claude Code will send it back.
   remember(request, plan, reply) {
-    if (plan.generation !== undefined) {
-      this.sessions.set(request.sessionKey, {generation: plan.generation, seen: request.chain.length + 1,
-        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content})});
+    if (plan.owner) {
+      this.chat = {owner: plan.owner, seen: request.chain.length + 1,
+        hash: extendChain(request.chain.at(-1), {role: 'assistant', content: reply.content})};
     }
     return reply;
   }

@@ -24,7 +24,8 @@ const expectedQuote = lines[quoteLine - 1];
 async function send(prompt, chat = session) {
   const begin = Date.now();
   const response = await fetch('http://127.0.0.1:8787/v1/messages', {method: 'POST',
-    headers: {'x-api-key': token, 'x-wa-raw': '1', 'x-wa-session': chat, 'content-type': 'application/json'},
+    // PROBE_NO_SESSION=1: no session tag at all, i.e. the account's default bot chat.
+    headers: {'x-api-key': token, 'x-wa-raw': '1', ...(process.env.PROBE_NO_SESSION === '1' ? {} : {'x-wa-session': chat}), 'content-type': 'application/json'},
     body: JSON.stringify({prompt})});
   const body = await response.json();
   const text = body.content?.map(block => block.text ?? '').join('') ?? JSON.stringify(body).slice(0, 200);

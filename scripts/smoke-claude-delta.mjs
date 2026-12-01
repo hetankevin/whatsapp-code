@@ -20,7 +20,7 @@ await writeFile(path.join(state, 'gateway-token'), 'test-key');
 
 // The real planning and bookkeeping, without a WhatsApp connection.
 const w = Object.create(WhatsApp.prototype);
-Object.assign(w, {delta: true, sessions: new Map()});
+Object.assign(w, {delta: true, chat: null});
 const plans = [];
 const script = [
   {content: [{type: 'tool_use', name: 'Read', input: {file_path: path.join(dir, 'notes.txt')}}]},
@@ -54,7 +54,7 @@ try {
   const main = plans.filter(plan => !plan.session?.endsWith('.side'));
   assert.ok(main.length >= 4, JSON.stringify(plans));
   assert.equal(main[0].delta, false, JSON.stringify(plans));
-  assert.ok(main.slice(1).every(plan => plan.delta && plan.session === main[0].session), JSON.stringify(plans));
+  assert.ok(main.slice(1).every(plan => plan.delta && !plan.session), JSON.stringify(plans));
   console.log('PASS: delta mode: after the first turn every request extended the chat (' +
     main.map(plan => (plan.delta ? 'delta ' : 'full ') + plan.chars).join(', ') + ' characters).');
 } finally {

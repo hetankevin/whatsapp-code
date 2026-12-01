@@ -413,45 +413,48 @@ test('an answer that claims the offered tools are unavailable gets one repair', 
    assert.equal(parseReply(answer, r, {matchedTurn:true, botTools:['content_search']}).content[0].text, answer);
  }
 });
-test('delta mode: one chat per session, full view first, then only what is new', async () => {
+test('delta mode: full view first, then only what is new, while one session holds the chat', async () => {
   const tool = (name, properties) => ({name, description: name + ' tool', input_schema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false}});
   const tools = [tool('Read', {file_path: {type: 'string'}}), tool('Edit', {file_path: {type: 'string'}, old_string: {type: 'string'}, new_string: {type: 'string'}}),
     tool('Bash', {command: {type: 'string'}})];
   const system = 'SYSTEM PROMPT ' + 'x'.repeat(4000);
-  const metadata = {user_id: JSON.stringify({session_id: 'session-0001'})};
+  const meta = id => ({user_id: JSON.stringify({session_id: id})});
   const task = {role: 'user', content: 'Fix the bug in /p/a.js and run node --test.'};
   const w = Object.create(WhatsApp.prototype);
   const writes = [];
-  Object.assign(w, {delta: true, sessions: new Map(), ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
+  Object.assign(w, {delta: true, chat: null, ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
     child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
   const answer = async (request, text) => {
     const done = w.complete(request);
     await w.event({event: 'message', id: 'm' + writes.length, target: writes.at(-1).id, edit: 'full', message: {conversation: text}});
     return done;
   };
-  // Turn 1: the full view, in chat generation 0.
-  const first = prepare({system, tools, metadata, messages: [task]});
+  // Turn 1: the full view, in the default bot chat (no session tag).
+  const first = prepare({system, tools, metadata: meta('session-0001'), messages: [task]});
   const read = await answer(first, JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: '/p/a.js'}}]}));
-  assert.equal(writes[0].session, 'session-0001.0');
+  assert.equal(writes[0].session, undefined);
   assert.match(writes[0].prompt, /SYSTEM PROMPT/);
   // Turn 2: Claude Code adds cache_control to an earlier block; the chain still matches.
   const result = {role: 'user', content: [{type: 'tool_result', tool_use_id: read.content[0].id, content: '1\tconst a = 1;\n2\texport default a - 2;'}]};
-  const messages2 = [{...task, content: [{type: 'text', text: task.content, cache_control: {type: 'ephemeral'}}]}, {role: 'assistant', content: read.content}, result];
-  const second = prepare({system, tools, metadata, messages: messages2});
-  await answer(second, 'Done reading.');
-  assert.equal(writes[1].session, 'session-0001.0');
+  const turn2 = [{...task, content: [{type: 'text', text: task.content, cache_control: {type: 'ephemeral'}}]}, {role: 'assistant', content: read.content}, result];
+  const done = await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn2}), 'Done reading.');
+  assert.equal(writes[1].session, undefined);
   assert.match(writes[1].prompt, /^CONTINUE THE TASK IN THIS CHAT/);
   assert.doesNotMatch(writes[1].prompt, /SYSTEM PROMPT|input_schema/);
   assert.match(writes[1].prompt, /export default a - 2/);
   assert.ok(writes[1].prompt.length < writes[0].prompt.length / 2, `${writes[1].prompt.length} vs ${writes[0].prompt.length}`);
-  // A history that no longer extends what the chat saw (e.g. after native compaction): a fresh chat with the full view.
-  const third = prepare({system, tools, metadata, messages: [{role: 'user', content: 'Summary of earlier work. Continue the task.'}]});
-  await answer(third, 'Continuing.');
-  assert.equal(writes[2].session, 'session-0001.1');
+  // Another Claude Code session in between: it starts with the full view, and so
+  // does the first session's next turn, since the chat no longer continues it.
+  await answer(prepare({system, tools, metadata: meta('session-0002'), messages: [{role: 'user', content: 'Another task.'}]}), 'Other.');
   assert.match(writes[2].prompt, /SYSTEM PROMPT/);
-  // Text-only side requests (titles, summaries) use their own chat and leave the task chat's state alone.
-  const side = prepare({system, tools: [], tool_choice: {type: 'none'}, metadata, messages: [{role: 'user', content: 'Title this session.'}]});
-  await answer(side, 'A title');
-  assert.equal(writes[3].session, 'session-0001.side');
-  assert.equal(w.sessions.get('session-0001').generation, 1);
+  const turn3 = [...turn2, {role: 'assistant', content: done.content}, {role: 'user', content: 'Now run the tests.'}];
+  await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn3}), 'Running.');
+  assert.match(writes[3].prompt, /SYSTEM PROMPT/);
+  // A history that no longer extends what the chat saw (e.g. after native compaction): the full view.
+  await answer(prepare({system, tools, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Summary of earlier work. Continue.'}]}), 'Continuing.');
+  assert.match(writes[4].prompt, /SYSTEM PROMPT/);
+  // Text-only side requests (titles, summaries) go tagged and make the next turn a full view.
+  await answer(prepare({system, tools: [], tool_choice: {type: 'none'}, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Title this.'}]}), 'A title');
+  assert.equal(writes[5].session, 'session-0001.side');
+  assert.equal(w.chat, null);
 });
