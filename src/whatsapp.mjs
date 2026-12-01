@@ -222,6 +222,12 @@ export class WhatsApp {
       console.error('Meta AI could not generate a response; retrying that prompt once.');
       return this.sendPrompt(p, p.prompt);
     }
+    // Z17: an answer a reminder rejected stands if the repair is unusable.
+    if (error?.fallback) p.fallback = error.fallback;
+    if (p.repairCount >= 1 && p.fallback) {
+      console.error('Meta AI repair unusable; keeping the answer the reminder rejected.');
+      return p.resolve(p.fallback);
+    }
     if (!error?.repairable || p.repairCount >= 1) return p.reject(error);
     const repair = error.staleRequest
       ? 'The previous reply used an old request ID. Answer the current request below. For tool envelopes, omit request_id.\n\n' + (p.basePrompt ?? p.request.prompt)

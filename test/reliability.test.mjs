@@ -1239,6 +1239,10 @@ test('a prose answer before anything was opened is asked once to look at the cod
   assert.equal(parseReply('Hello! What would you like to change?', start, {matchedTurn: true}).content[0].type, 'text');
   const question = prose + ' Should I revert it, or keep the counter and change __eq__ instead?';
   assert.equal(parseReply(question, start, {matchedTurn: true}).content[0].text, question);
+  // Z17: Meta AI's suggested follow-up questions after a long answer do not make it a question back to the user.
+  const followUps = prose + ' A subclass can override __hash__ if it needs the old behaviour, and the migration notes should say so. ' +
+    'Third-party fields that cache their hash need the same change.\n\n*Follow-up questions:*\n\n- Have you checked other fields?\n- Do you want a test?';
+  assert.throws(() => parseReply(followUps, start, {matchedTurn: true}), /Nothing in this project has been opened yet/);
   // Once any tool has run in the session, later prose answers are not questioned, even for a new request.
   const read = [{role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: 'django/db/models/fields/__init__.py'}}]},
     {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: '1\tclass Field:'}]},

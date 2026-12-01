@@ -32,6 +32,12 @@ test('native Read ignores a misplaced display label while validating the actual 
  assert.deepEqual(read({path:'example.txt'}).content[0].input,{file_path:'example.txt'});
  assert.throws(()=>read({path:'a.txt',file_path:'b.txt'}), /unknown field path/);
  assert.throws(()=>read({}), /missing field file_path/);
+ // An EDIT frame's line range on Read: offset and limit.
+ const ranged=prepare({...body(),tools:[{name:'Read',input_schema:{type:'object',properties:{file_path:{type:'string'},offset:{type:'integer'},limit:{type:'integer'}},required:['file_path'],additionalProperties:false}}]});
+ const readRange=input=>parseReply(reply(ranged,[{type:'tool_use',name:'Read',input}]),ranged).content[0].input;
+ assert.deepEqual(readRange({file_path:'a.py',start_line:400,end_line:800}),{file_path:'a.py',offset:400,limit:401});
+ assert.deepEqual(readRange({file_path:'a.py',start_line:401,limit:500}),{file_path:'a.py',offset:401,limit:500});
+ assert.deepEqual(readRange({file_path:'a.py',start_line:9,end_line:3}),{file_path:'a.py',offset:9});
 });
 test('matched replies can carry a read-only call after an explanation', () => {
  const b=body();
@@ -555,4 +561,34 @@ test('a later call missing its type in a tool-call reply is still a call', () =>
   // Not for an unknown name, and not when no block is marked as a call.
   assert.throws(() => parseReply(JSON.stringify({content: [write, {name: 'Deploy', input: {}}]}), r, {matchedTurn: true}), /unknown content block/);
   assert.throws(() => parseReply(JSON.stringify({content: [{name: 'Bash', input: {command: 'ls'}}]}), r, {matchedTurn: true}));
+});
+test('a bare call is a call even when the reply repeats it as an envelope further down', () => {
+  const tools = ['Read', 'Edit'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Fix is_zero'}], tools});
+  const fence = '\x60\x60\x60';
+  const text = 'We need the definition first.\n\n' + fence + '\n{"type": "tool_use", "name": "Read", "input": {"file_path": "sympy/core/expr.py"}}' + fence +
+    '\n\nThen we can edit it.\n\n' + fence + 'json\n{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"sympy/core/expr.py"}}]}' + fence + '\n' + fence;
+  assert.deepEqual(parseReply(text, r, {matchedTurn: true}).content.map(block => [block.name, block.input.file_path]), [['Read', 'sympy/core/expr.py']]);
+});
+test('an answer a reminder rejected stands when the repair is unusable', async () => {
+  const tools = ['Read', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const w = Object.create(WhatsApp.prototype);
+  const writes = [];
+  Object.assign(w, {delta: false, chat: null, ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const send = text => w.event({event: 'message', id: 'm' + writes.length, target: writes.at(-1).id, edit: 'full', message: {conversation: text}});
+  const answer = 'The hash of a field changes when it is assigned to a model class, because __hash__ includes the model. Reverting that change makes the hash depend only on the creation counter again, which keeps dict keys stable.';
+  const request = prepare({tools, messages: [{role: 'user', content: 'Field.__hash__() changes when a field is assigned to a model class.'}]});
+  const done = w.complete(request);
+  await send(answer);
+  assert.match(writes.at(-1).prompt, /Nothing in this project has been opened yet/);
+  await send('{"type": "tool_use", "name": "Test", "input": {"test_path": "tests/model_fields"}}');
+  const result = await done;
+  assert.equal(result.content[0].text, answer);
+  // A reply that was a protocol error to begin with still fails after an unusable repair.
+  const second = prepare({tools, messages: [{role: 'user', content: 'Run the model field tests.'}]});
+  const failed = w.complete(second);
+  await send('{"content":[{"type":"tool_use","name":"Test"');
+  await send('{"type": "tool_use", "name": "Test", "input": {}}');
+  await assert.rejects(failed);
 });

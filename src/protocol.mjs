@@ -213,8 +213,10 @@ const readOnlyTools = new Set(['Read', 'Grep', 'Glob']);
 // alone, after prose, or in a fence, without the {"content":[...]} envelope.
 // In a reply with no envelope at all, wrap each balanced bare call in one, so
 // the usual rules (including the limits on calls that follow prose) apply.
+// Z17: also when the reply holds an envelope elsewhere (LLAMA_PROD repeated a
+// bare call as an envelope further down); calls inside an array are left alone.
 function envelopBareCalls(text) {
-  if (/"content"\s*:/.test(text) || !/\{\s*"type"\s*:\s*"tool_use"/.test(text)) return text;
+  if (!/\{\s*"type"\s*:\s*"tool_use"/.test(text)) return text;
   let out = '', i = 0;
   while (i < text.length) {
     const start = text.slice(i).search(/\{\s*"type"\s*:\s*"tool_use"/);
@@ -1784,6 +1786,15 @@ function readBeforePathEdit(text, request) {
   return {type:'tool_use', id:'toolu_' + randomBytes(12).toString('hex'), name:'Read', input};
 }
 
+// Z17: Meta AI's chat replies can end with a "Follow-up questions" section
+// (suggested questions for the user to ask next), which made a long answer to an
+// issue look like a question back to the user (SWE-bench, December 1: 4 of 10
+// LLAMA_PROD sessions ended on such a first reply). A question back to the user
+// is a short reply that ends with a question.
+function answered(said) {
+  return said.replace(/(?:^|\n)[ \t]*[*_#]*[ \t]*Follow-up questions?\b[\s\S]*$/i, '').trim();
+}
+
 function checkVerificationReply(request, calls, finalAttempt = false, text = '') {
   if (request.unfinishedVerification && calls.length === 0) {
     throw repairableError('The configured test is still failing. Request a tool to investigate or edit the implementation.');
@@ -1805,7 +1816,7 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   // Ask once to look first. A reply that needs no files may come back unchanged and is then
   // final; short replies and questions back to the user are left alone.
   if (!finalAttempt && calls.length === 0 && request.untouched && request.choice.type === 'auto' &&
-      request.validators?.has('Read') && said.length >= 200 && !/\?\s*$/.test(said)) {
+      request.validators?.has('Read') && answered(said).length >= 200 && !(answered(said).length < 600 && /\?\s*$/.test(answered(said)))) {
     throw repairableError('Nothing in this project has been opened yet, and this reply would end the session. If the request concerns this project (a bug report, an issue, a change, or how something here works), start now: request a tool to find and read the relevant code, then act on the request. If it needs no files at all, send the same answer again.');
   }
   // One reminder only. A second text reply is accepted as the final answer,
@@ -2073,9 +2084,22 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       throw repairableError('The listed tools are available: Claude Code runs them when you request them. Reply with the next tool call as JSON (or an EDIT frame), not with an answer that tools are unavailable.');
     }
     if (matchedTurn && !request.editFiles && ['auto', 'none'].includes(request.choice.type) && !startsWithJson && !hasProtocolMarkers) {
-      checkVerificationReply(request, [], finalAttempt, trimmed);
-      return rerunInsteadOfClaim(request, [], finalAttempt, usage, [{type: 'text', text: original}]) ??
-        assistantMessage(request.model, [{type: 'text', text: original}], usage);
+      const accept = last => {
+        checkVerificationReply(request, [], last, trimmed);
+        return rerunInsteadOfClaim(request, [], last, usage, [{type: 'text', text: original}]) ??
+          assistantMessage(request.model, [{type: 'text', text: original}], usage);
+      };
+      try { return accept(finalAttempt); }
+      catch (error) {
+        // Z17: a reminder (run the tests, look at the code first, request the
+        // announced step) rejects an answer that a final attempt would accept.
+        // If the repair comes back unusable, the gateway keeps this answer rather
+        // than failing the turn (SWE-bench, December 1: LLAMA_PROD answered "run
+        // the tests" with a call to a tool named Test, and the session ended on
+        // an API error with its edit made).
+        if (error.repairable && !finalAttempt) { try { error.fallback = accept(true); } catch {} }
+        throw error;
+      }
     }
     throw repairableError('Meta AI did not return complete protocol JSON or a code frame.');
   }
@@ -2216,6 +2240,14 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       if (name === 'Read' && typeof input?.path === 'string' && input.file_path === undefined) {
         const {path: file_path, ...readInput} = input;
         input = {file_path, ...readInput};
+      }
+      // Z17: LLAMA_PROD gives Read the line range its EDIT frames use
+      // (start_line and end_line, or start_line with limit) and sent the same call
+      // back after a repair (SWE-bench, December 1: two sessions ended on it).
+      if (name === 'Read' && Number.isSafeInteger(input?.start_line) && input.start_line >= 1 && input.offset === undefined) {
+        const {start_line, end_line, ...readInput} = input;
+        const limit = readInput.limit ?? (Number.isSafeInteger(end_line) && end_line >= start_line ? end_line - start_line + 1 : undefined);
+        input = {...readInput, offset: start_line, ...(limit === undefined ? {} : {limit})};
       }
       if (!validate(input)) {
         // Name what is wrong, so the repair can fix that field.
