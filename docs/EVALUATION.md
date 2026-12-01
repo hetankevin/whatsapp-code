@@ -12,7 +12,7 @@ Raw chats, prompts, transcripts, candidate diffs, fixture copies, reply diagnost
 | Node | 22.23.2 |
 | Claude Code | 2.1.325 (auto-updated from 2.1.322 before the first scored run) through November 16, 22:45 UTC; 2.1.326 (auto-updated) for the Y reruns, Z through Z3, the final sealed run on CLIPPY, and the first Z4 attempts; 2.1.327 (auto-updated on November 17 during the Z4 dev pass) for the rest of Z4, all of Z5, the second Z5 sealed group and the reasoning comparison up to its last attempt; 2.1.328 (auto-updated on November 19) for that last attempt (default arm, ESLint 17), Z6, the wider tasks and the feature tasks; pinned at 2.1.328 (a private copy, auto-update off) from November 21 for the rest of pre-registrations 6 and 7, after a broken upgrade of the global install. Each run's init event records its version. |
 | Go (transport build) | 1.26.11 |
-| Bot | 867051314767696@bot (Meta AI) |
+| Bot | 867051314767696@bot (Meta AI); 1807055946647697@bot (Muse) for the Muse trial only |
 | Meta AI backend | `LLAMA_PROD` for every batch through revision O and the middle-tier comparisons; `CLIPPY` from revision Q (e8b7553) onward |
 | Baseline adapter | 7e33e34 |
 | Revisions (LLAMA_PROD) | G = acc16dc, H = 08bda71 (default-mode gateway identical to 2337fbd); later I 8736083, J 4039702, K ab3aeba, L 7ab101e, M a6e086a, N accb621, O 71ed115 |
@@ -129,6 +129,8 @@ Run one batch at a time: the gateway serializes requests through one WhatsApp ch
 | The three sealed-group and holdout stalls (announced next step), same cases rerun on Z4 | 6/6 |
 | Plain Q&A; interactive terminal; fresh bot session per task (empty chat) | 6/6; 2/2; 12/12 (same as the shared chat) |
 | Three sessions at once through the one WhatsApp chat; Ctrl-C on a queued session; Ctrl-C mid-reply, then a new session, Z5 | 7/7; 4/4; 6/6 (no reply reached the wrong session) |
+| Neighbouring-test candidate Z13 against Z12, pre-registration 10, **in progress** (December 1) | so far Z13 12/12, Z12 6/8 (both Z12 failures the Express 23 trap); not yet a decision |
+| Meta AI's other bot, Muse, first trial on four dev cases (branch `muse`, not on main; unsealed) | 2/4, then 4/4 on the same cases after two gateway fixes (18-33 s each) |
 
 On Meta AI's default backend (`LLAMA_PROD`) the same gateway passed 1 of 138 dev attempts and 0 of 21 holdout attempts: the backend, not the adapter alone, decides usability. The gateway reaches CLIPPY by declaring one client capability (`RICH_RESPONSE_UR_REASONING`) in its WhatsApp bot metadata.
 
@@ -144,7 +146,7 @@ On Meta AI's default backend (`LLAMA_PROD`) the same gateway passed 1 of 138 dev
 
 The native mechanics run: background sessions in worktrees, the interactive terminal, native compaction and resume, plain Q&A, and a fresh install. They are not fully robust: undecodable replies still end some sessions, and the edit format matters (see the isolation experiment). A controlled comparison of a direct request against the gateway's presentation, with identical inputs, showed both failure kinds: Meta AI fails to infer correct ESLint and CSV fixes in either presentation, and for Express 20 the presentation itself blocked a change Meta AI could describe. Gateway changes made from that evidence raised correct first proposals on Express 20 from 0 of 9 to 2 of 3, but did not raise end-to-end repair rates in native sessions.
 
-At the time, the one untested lever needed the account owner: the Muse bot, which refuses this linked device with "no active WASA root secret". It was not pursued; the CLIPPY backend changed the picture instead.
+At the time, the one untested lever needed the account owner: the Muse bot, which refuses this linked device with "no active WASA root secret". It was not pursued; the CLIPPY backend changed the picture instead. Muse became reachable on December 1, after the owner opened its chat on the phone once (see "Results on the Muse bot").
 
 ## Results
 
@@ -317,7 +319,25 @@ Z10 (59dbed5) fixes both and adds the JSON-wrapped frame fix: names are compared
 - **Z10 caused one failure.** FEAT 13ef1c72: the run before the edit recorded four failures (the two target tests and the two titles excluded from the target because they fail on the reference under Node 22). After the filtered pass the gateway ran the file unfiltered; only those two old failures remained, and the label said so correctly. The session then edited the supplied test file to make them pass, which fails the scope rule although the implementation patch was correct. Z7's session on the same case stopped after the filtered pass and passed.
 - **Decision.** Conditions 1-3 and 5 hold (the baseline ran before the first edit in 12 of 13 Z10 attempts; the 13th compacted first, which is exempt by design). Condition 4 does not: a failure caused by the mechanism. Z10 is not adopted; main stays Z7.
 
-Across Z6, Z8 and Z10 the pattern is consistent: an unfiltered rerun helps when the named test files were otherwise green before the edit (the Z8 router rescue, Express 23 here) and hurts when they already had failures (ESLint 10 under Z6 and Z8, FEAT 13ef1c72 here), even when the gateway labels the old failures correctly. A narrower candidate would ask for the rerun only when every failure in the run before the edit is a target test. It has not been built or measured.
+Across Z6, Z8 and Z10 the pattern is consistent: an unfiltered rerun helps when the named test files were otherwise green before the edit (the Z8 router rescue, Express 23 here) and hurts when they already had failures (ESLint 10 under Z6 and Z8, FEAT 13ef1c72 here), even when the gateway labels the old failures correctly. A narrower candidate would ask for the rerun only when every failure in the run before the edit is a target test. It was built as Z11 and parked: replayed on the saved sessions, its gate stays shut for every router attempt, including the Z8 rescue, because the router file has a neighbouring test that fails before the edit and the correct patch fixes.
+
+### The gateway's own unfiltered check: Z13 (pre-registration 10, in progress)
+
+Z13 (b63ef85, branch `z13`) is Z12 plus Z10's baseline machinery, the Z9 frame fix, and a new flow. After a filtered pass, the model's final answer is kept and the gateway runs the same files unfiltered itself. If that run passes, or fails only where the run before the first edit failed (a complete comparison), or is cut with no more failures than before, the gateway ends the session with a factual note and no further Meta AI turn. Otherwise the result goes back to Meta AI with the new failures named. Offline, on the saved sessions, this ends Z10's FEAT 13ef1c72 failure and all three ESLint 10 chases locally and sends the Z8 router rescue back to Meta AI. Pre-registered in HANDOFF against Z12, in pre-registration 8's A-B-B-A order, then a guard run of the 11 dev and wide tasks on Z13.
+
+Interim, December 1. The batch is waiting for CLIPPY's daily quota, so this is not a decision:
+
+| Case | Z12 | Z13 |
+|---|---|---|
+| neighbour-router | 2/2 | 3/3 |
+| neighbour-flags | 2/2 | 3/3 |
+| Express 23 | 0/2 (both broke a neighbouring test) | 2/2 |
+| ESLint 10 | 2/2 | 2/2 |
+| Express 17 | not yet run | 1/1 |
+| FEAT 13ef1c72 | not yet run | 1/1 (161 s) |
+| **So far** | **6/8** | **12/12** |
+
+The gateway's unfiltered run fired in every Z13 session and in no Z12 session. In Express 23 attempt 2 it showed one new failure; Meta AI read the test file and fixed it, and the next unfiltered run passed 22/22. ESLint 10 (cut output: 11 failing against 12 before the first edit) and FEAT 13ef1c72 (only the 2 old failures) ended locally, which are the two shapes that derailed Z8 and Z10. Still to run: FEAT 3f2b9087 on Z13, Z12's third round, and the Z13 guard.
 
 ### Queue and cancellation (Z5, CLIPPY)
 
@@ -338,6 +358,26 @@ When CLIPPY is silent for 60 s, the gateway resends the same prompt through the 
 ### Fresh install and chat history (CLIPPY)
 
 On LLAMA_PROD a fresh chat was much worse than the long shared chat (below). On CLIPPY it makes no difference: the middle tier in the shared chat versus a new bot session per task (an empty chat, as on a fresh install), A-B-B-A twice on Y, each round checked to start on CLIPPY: 12/12 and 12/12 end to end, every run tested after its last edit.
+
+## Results on the Muse bot (first trial, December 1)
+
+Muse (`1807055946647697@bot`) is a second Meta AI bot in WhatsApp. As with CLIPPY, nothing here identifies the model behind it. Until December 1, every send to it from this linked device failed with "no active WASA root secret". Muse messages are encrypted under a per-chat root secret, which the phone creates when the user opens the Muse chat and syncs to linked devices; whatsmeow can store that secret but not create it. After the account owner opened the Muse chat on the phone once, the secret synced (checked read-only in the device store), and sends worked with the unchanged transport.
+
+Muse's replies differ from the regular bot's in four ways that needed gateway changes (branch `muse`, a0e5a2d, not on main):
+
+- **Reply format.** The text arrives as base64 JSON in `richResponseMessage.unifiedResponse.data`, as sections of Markdown text primitives, with no backend, model or quota metadata. The gateway read it as empty.
+- **Matching.** Every Muse reply targets the chat's root message instead of the prompt, so replies cannot be matched by target. Prompts go out one at a time, so the gateway takes the first reply chain that starts after its send. It no longer resends on silence for Muse, because a resend would start a second chain.
+- **Formatting.** WhatsApp rewrites Markdown outside code into its own formatting before delivery: `/** doc */` arrives as `/_* doc _/`, `src/**/*.js` as `src/_*/_.js`, `x * y * z` as `x _ y _ z`, and `__init__` as `*init*`. The rewrite cannot be undone, because an `_` may have been either character. Text inside a fenced block or backticks arrives intact (probed directly), so the gateway asks Muse to fence its whole reply and then unwraps the fence.
+- **Announced steps.** Muse often states a finding and then the next step ("Found it — X. Adding Y."), or announces a step before its first tool ("Fixing X — first locating the router code."), and stops there. The gateway's one-time repair for announced steps now covers both shapes.
+
+| Run | Gateway | router | flags | Express 23 | ESLint 10 | Total |
+|---|---|---|---|---|---|---|
+| MUSE-TRY | `muse` 6a73327 (reply format and matching only) | fail (8 s) | fail (30 s) | PASS (64 s) | PASS (68 s) | 2/4 |
+| MUSE-TRY2, same cases | `muse` a0e5a2d (adds the fence and the announced-step repair) | PASS (33 s) | PASS (18 s) | PASS (29 s) | PASS (23 s) | **4/4** |
+
+Both first-trial failures ended on an announced step accepted as the final answer. MUSE-TRY2 used 16 Muse replies, a median of 4.1 s per reply. Claude Code was 2.1.328, the scorer was revision 11, and the fixtures were those of pre-registration 10.
+
+This trial is small and unsealed: all four are dev cases, and the two failures shaped the fixes. It shows that Muse works through the gateway, not that it beats CLIPPY. Muse's quota is unknown. A matched comparison with CLIPPY and a sealed group on Muse come next.
 
 ## Results on the LLAMA_PROD backend (November 13-15)
 
@@ -525,7 +565,7 @@ The engineering handoff after the terminal transfer (consolidated HANDOFF and th
 
 ## Limitations
 
-- One linked account, one bot address, one machine. Meta AI's backends are not versioned and can change without notice; CLIPPY is reached through a client capability Meta could stop honoring.
+- One linked account, one machine. Scored runs use one bot address (Meta AI); the Muse trial is reported apart. Meta AI's backends are not versioned and can change without notice; CLIPPY is reached through a client capability Meta could stop honoring.
 - Quota: about 830 CLIPPY replies a day per account, plus short silences after heavy hourly use. Beyond it, sessions continue on the standard backend at much lower quality.
 - Each case ran once to a few times per revision, so differences of one or two attempts are within noise. The sealed groups (7 fresh Express bugs on S, 10 ESLint and hessian.js bugs on Z2, 10 ESLint bugs on Z5) are the least biased numbers; reruns after a fix informed by a failure are labeled unsealed. The first Z5 sealed group is one project (ESLint), each bug with a single regression test file; the second (9/9) spans Express, hessian.js and ESLint with up to two test files per bug. Neither covers larger changes.
 - The tasks are real single-bug repairs in three real JavaScript repositories with their dependencies installed (ESLint: about 900-1,000 JavaScript files, 51,000-59,000 lines under `lib/`, about 750-800 installed packages; Express: about 140 files, 3,000-4,000 lines under `lib/`; hessian.js: 25 files, 2,800 lines), some needing edits in two files, small synthetic modules, one small feature (the CSV parser), and the wider set: two multi-module features, one refactor, and Python fixes, all in small projects of three to five modules. Four real upstream feature commits in the full ESLint repository (3-5 implementation files each) were measured with two valid attempts per revision (5/8 on Z5 and on Z7). Large refactors, features spanning many more files, other languages besides JavaScript and Python, and repositories much larger than ESLint were not measured.
@@ -537,4 +577,5 @@ The engineering handoff after the terminal transfer (consolidated HANDOFF and th
 - **Wider tasks.** The small-project feature, refactor and Python tasks passed 8/8 (4/4 on Z7), and real ESLint feature commits 5/8 per revision. Next: more feature commits and repositories to narrow that estimate, and refactors that span many files.
 - **JSON-wrapped edit frames.** The Z9 fix (a whole EDIT or `FILE:` frame sent as the text of a one-block JSON answer is parsed as an edit; the FEAT-Z7 13ef1c72 failure) was part of Z10 and is not on main; it touched 1 of 9,281 logged replies and could be adopted on its own after a guard run.
 - **Tools-unavailable answers after the repair.** 3 of 378 attempts with a final text ended with Meta AI saying Claude Code's tools were unavailable; two came after the gateway's one repair was spent. Too rare so far for a change.
-- **Muse.** Not pursued (owner's decision). Sends to the Muse bot still fail on this linked device with "no active WASA root secret".
+- **Muse.** Reachable since December 1. The first trial passed 4/4 on dev cases after two fixes (branch `muse`). Next: a pre-registered A-B-B-A comparison with CLIPPY on the same cases, a sealed group on Muse, and Muse's quota. The `muse` changes reach main only after that comparison.
+- **Neighbouring tests.** Pre-registration 10 (Z13 against Z12) finishes after CLIPPY's quota resets; then native compaction is forced on the adopted revision (chain-eight x2 at a 35,000-token client window).
