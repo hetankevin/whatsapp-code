@@ -23,17 +23,7 @@ The transport uses [whatsmeow](https://github.com/tulir/whatsmeow), an **unoffic
 
 All results come from live Claude Code sessions with Meta AI as the only model. Claude Code runs every tool natively. An independent scorer applies the session's diff to a fresh checkout. A pass requires all of the following: the target tests pass, the whole suite has no new failure, no test file is edited, and Claude Code ran the test after its last edit. "Sealed" means the cases were chosen by a fixed rule and never seen while the gateway was built; those numbers are first contact. Every attempt is listed in [docs/ATTEMPTS.md](docs/ATTEMPTS.md); methods and failure analysis are in [docs/EVALUATION.md](docs/EVALUATION.md).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/evals-benchmarks-dark.svg">
-  <img src="docs/img/evals-benchmarks-light.svg" alt="Pass rate by benchmark on Meta AI's CLIPPY backend: small realistic bug fixes 24/24, multi-module tasks 16/16, sealed ESLint feature commits 9/9, BugsJS dev cases 7/7, long-horizon sessions 6/6, sealed BugsJS bugs 32/36, ESLint feature commits first set 5/8." width="100%">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/evals-backends-dark.svg">
-  <img src="docs/img/evals-backends-light.svg" alt="CLIPPY against Meta AI's standard backend: small realistic bug fixes 24/24 against 13/24 (matched), BugsJS dev cases 7/7 against 1/138, held-out BugsJS bugs 32/36 against 0/21." width="100%">
-</picture>
-
-The charts are drawn by `scripts/plot_evals.py` from the numbers in the report.
+Charts against published results for other agents and models will follow the SWE-bench Verified, Terminal-Bench 4.0 and full BugsJS runs that are in progress.
 
 | Benchmark | What it tests | Result | Revision |
 |---|---|---|---|
