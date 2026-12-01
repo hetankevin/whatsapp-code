@@ -1610,6 +1610,9 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   if (tooLong && !(editOptions.delta && deltaPrompt)) throw tooLong;
   const taskUsedTools = !editFiles && !textOnly && taskIndex >= 0 &&
     taskMessages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
+  // No tool has run anywhere in this session yet (its first request).
+  const untouched = !editFiles && !textOnly && taskIndex >= 0 &&
+    !transcript.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
   const unfinished = choice.type === 'auto' && !editFiles && !textOnly && !unfinishedVerification && taskIndex >= 0
     ? unfinishedWork(taskMessages, Boolean(editOptions.reviewAfterPass), namedTest, baselines) : undefined;
   // The last test command run in this task, and whether the workspace
@@ -1650,7 +1653,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     const first = transcript.find(message => message.role === 'user');
     sessionKey = createHash('sha256').update(JSON.stringify(first?.content ?? '')).digest('hex').slice(0, 32);
   }
-  return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
+  return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, untouched, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
     unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong};
@@ -1761,6 +1764,15 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   if (!finalAttempt && calls.length === 0 && request.choice.type === 'auto' && request.validators?.size &&
       said.length <= 300 && !said.includes('\n\n') && announces) {
     throw repairableError('This reply announces a next step but requests no tool, so Claude Code would end the session before that step. Request the tool for it now (an EDIT frame for an edit), or give a final answer that reports the outcome or a concrete blocker.');
+  }
+  // Z15: LLAMA_PROD often answers an issue in prose on a session's first reply, before
+  // anything is read (SWE-bench, December 1: 3 of 10 sessions ended that way). In a coding
+  // session that answer is a guess about code nobody has opened, and it ends the session.
+  // Ask once to look first. A reply that needs no files may come back unchanged and is then
+  // final; short replies and questions back to the user are left alone.
+  if (!finalAttempt && calls.length === 0 && request.untouched && request.choice.type === 'auto' &&
+      request.validators?.has('Read') && said.length >= 200 && !/\?\s*$/.test(said)) {
+    throw repairableError('Nothing in this project has been opened yet, and this reply would end the session. If the request concerns this project (a bug report, an issue, a change, or how something here works), start now: request a tool to find and read the relevant code, then act on the request. If it needs no files at all, send the same answer again.');
   }
   // One reminder only. A second text reply is accepted as the final answer,
   // except that untested edits after a failing test run that same test.

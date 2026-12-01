@@ -1217,6 +1217,30 @@ test('a reply that only announces the next step is asked once for the tool', () 
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
 });
 
+test('a prose answer before anything was opened is asked once to look at the code first', () => {
+  const tools = ['Read', 'Edit', 'Bash', 'Grep'].map(name => ({name, input_schema: {type: 'object'}}));
+  // LLAMA_PROD's SWE-bench shape: the issue text alone, answered in prose on the first reply.
+  const issue = {role: 'user', content: 'Field.__hash__() changes value when a field is assigned to a model class. This breaks dict keys.'};
+  const start = prepare({tools, messages: [issue]});
+  const prose = 'The issue here is that the `Field.__hash__()` method in Django changes its value when a field is assigned to a model class. ' +
+    'To fix this, we can revert the `__hash__` change from #31750, so the hash depends only on the creation counter.';
+  assert.throws(() => parseReply(prose, start, {matchedTurn: true}), /Nothing in this project has been opened yet/);
+  assert.equal(parseReply(prose, start, {matchedTurn: true, finalAttempt: true}).content[0].text, prose);
+  // Short replies and questions back to the user stay final.
+  assert.equal(parseReply('Hello! What would you like to change?', start, {matchedTurn: true}).content[0].type, 'text');
+  const question = prose + ' Should I revert it, or keep the counter and change __eq__ instead?';
+  assert.equal(parseReply(question, start, {matchedTurn: true}).content[0].text, question);
+  // Once any tool has run in the session, later prose answers are not questioned, even for a new request.
+  const read = [{role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: 'django/db/models/fields/__init__.py'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: '1\tclass Field:'}]},
+    {role: 'assistant', content: [{type: 'text', text: 'Reverted the hash change.'}]}, {role: 'user', content: 'Why did the hash change originally?'}];
+  const later = prepare({tools, messages: [issue, ...read]});
+  assert.equal(parseReply(prose, later, {matchedTurn: true}).content[0].text, prose);
+  // Without tools (a side request such as a title) nothing is asked.
+  const plain = prepare({messages: [issue]});
+  assert.equal(parseReply(prose, plain, {matchedTurn: true}).content[0].text, prose);
+});
+
 test('a trimmed WhatsApp view leaves room for one repair under the limit', () => {
   const tools = ['Read', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
   const messages = [{role: 'user', content: 'Fix the parser.'}];
