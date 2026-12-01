@@ -145,7 +145,7 @@ function trackReads(messages, keepDisjoint = false, perFile = false) {
 function closeJSON(text) {
   if (!/^[\[{]/.test(text)) return;
   const stack = [];
-  let quoted = false;
+  let quoted = false, inserted = false;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (quoted) {
@@ -154,11 +154,20 @@ function closeJSON(text) {
     } else if (char === '"') quoted = true;
     else if (char === '{' || char === '[') stack.push(char === '{' ? '}' : ']');
     else if (char === '}' || char === ']') {
+      // Z15: a closer that skips one open object or array. Muse ends long Write and Bash
+      // calls with "...\n"}]} for "...\n"}}]}: the input object was never closed. Nothing
+      // can come between the last value and this closer, so the missing one goes here.
+      // At most one closer is inserted, once per reply.
+      if (stack.at(-1) !== char && !inserted && stack.at(-2) === char) {
+        text = text.slice(0, i) + stack.pop() + text.slice(i);
+        inserted = true;
+        i++;
+      }
       if (stack.pop() !== char) return;
       if (!stack.length && text.slice(i + 1).trim()) return;
     }
   }
-  if (quoted || !stack.length || stack.length > 3) return;
+  if (quoted || (!stack.length && !inserted) || stack.length > 3) return;
   return text.trimEnd() + stack.reverse().join('');
 }
 

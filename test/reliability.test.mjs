@@ -919,6 +919,15 @@ test('matched envelopes missing final closers still validate', () => {
   // Damage other than missing closers is still rejected.
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls}}]', request, {matchedTurn: true}), /protocol JSON/);
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}]', request, {matchedTurn: true}), /protocol JSON/);
+  // Muse's shape: a long Write or Bash input whose own closer is missing before "]}".
+  const write = '{"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "/tmp/check.py", "content": "print(\\"ok\\")\\n"}]}';
+  const tools2 = ['Read', 'Write', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  const [written] = parseReply(write, prepare({tools: tools2, messages: [{role: 'user', content: 'Fix the router.'}]}), {matchedTurn: true}).content;
+  assert.deepEqual([written.name, written.input], ['Write', {file_path: '/tmp/check.py', content: 'print("ok")\n'}]);
+  const fenced = '```json\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"python3 /tmp/check.py","description":"Run the check"}]}\n```';
+  assert.equal(parseReply(fenced, request, {matchedTurn: true}).content[0].input.command, 'python3 /tmp/check.py');
+  // Only one skipped closer is supplied; two are damage.
+  assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls","x":{"y":1]}', request, {matchedTurn: true}), /protocol JSON/);
 });
 
 test('a repeated END after a complete EDIT frame is ignored', () => {
