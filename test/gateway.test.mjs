@@ -436,7 +436,9 @@ test('delta mode: full view first, then only what is new, while one session hold
   assert.match(writes[0].prompt, /SYSTEM PROMPT/);
   // Turn 2: Claude Code adds cache_control to an earlier block; the chain still matches.
   const result = {role: 'user', content: [{type: 'tool_result', tool_use_id: read.content[0].id, content: '1\tconst a = 1;\n2\texport default a - 2;'}]};
-  const turn2 = [{...task, content: [{type: 'text', text: task.content, cache_control: {type: 'ephemeral'}}]}, {role: 'assistant', content: read.content}, result];
+  // Claude Code also records the call in its own normalized form (here an added schema default).
+  const recorded = read.content.map(block => ({...block, input: {...block.input, limit: 2000}}));
+  const turn2 = [{...task, content: [{type: 'text', text: task.content, cache_control: {type: 'ephemeral'}}]}, {role: 'assistant', content: recorded}, result];
   const done = await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn2}), 'Done reading.');
   assert.equal(writes[1].session, undefined);
   assert.match(writes[1].prompt, /^CONTINUE THE TASK IN THIS CHAT/);
@@ -485,4 +487,20 @@ test('delta mode: a full view over the limit is refused only when no delta can g
   // Another session's oversize full view cannot be sent as a delta.
   const other = prepare({system, tools, metadata: {user_id: JSON.stringify({session_id: 'session-0004'})}, messages}, 9000, false, undefined, {delta: true});
   await assert.rejects(w.complete(other), /configured WhatsApp limit/);
+});
+test('an unfenced Muse reply with * or _ is asked for once more inside a fence', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '1807055946647697@bot', child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const r = prepare(body()); let resolved = null;
+  w.pending = {id: 'outbound', request: r, messageIds: new Set(), repairCount: 0, resolve: x => {resolved = x}, reject: e => {throw e}};
+  const call = JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/_x_.js'}}]});
+  await w.event({event: 'message', id: 'a', target: 'root', edit: 'first', message: unified(call)});
+  await w.event({event: 'message', id: 'b', target: 'root', edit: 'last', edit_target: 'a', message: {protocolMessage: {editedMessage: unified(call)}}});
+  assert.equal(resolved, null);
+  assert.equal(writes.length, 1); assert.match(writes[0].prompt, /fenced code block/);
+  const fenced = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/*x*.js'}}]}) + '\n```';
+  await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
+  await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
+  assert.equal(resolved.content[0].input.file_path, 'src/*x*.js');
 });
