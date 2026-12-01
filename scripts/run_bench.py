@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Run SWE-bench Verified or Terminal-Bench tasks through harbor with native
+Claude Code inside each task container, talking to the whatsapp-code gateway.
+
+One harbor job per task, one task at a time (the gateway serves one WhatsApp
+chat). The gateway must already be running for the arm being measured (see
+pre-registration 11 in HANDOFF.md): llama = Meta AI with WA_BOT_CAPS=none,
+muse = the Muse bot, clippy = Meta AI with its default capability.
+
+Results: one JSON line per task appended to <jobs>/results.jsonl, plus harbor's
+own job directories. Nothing is uploaded; harbor telemetry is turned off.
+
+  python3 scripts/run_bench.py --arm muse --bench swe --block 1
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from eval_coding import backends_since, reply_log_offset, wait_for_quota  # noqa: E402
+
+EV = Path.home() / 'Library/Application Support/whatsapp-code-evals'
+BENCH = EV / 'bench'
+HARBOR = EV / 'bench-venv/bin/harbor'
+TOKEN_FILE = Path.home() / 'Library/Application Support/whatsapp-code/gateway-token'
+CLAUDE_VERSION = '2.1.328'
+BOTS = {'llama': '867051314767696@bot', 'clippy': '867051314767696@bot', 'muse': '1807055946647697@bot'}
+TASK_DIRS = {'swe': BENCH / 'tasks/swe-bench-verified', 'tb': BENCH / 'tasks/terminal-bench-cpu-only'}
+SELECTION_KEYS = {'swe': 'swe_bench_verified', 'tb': 'terminal_bench'}
+# The environment src/launch.mjs gives Claude Code, minus what harbor sets itself
+# (base URL, token, model aliases, nonessential traffic).
+AGENT_ENV = {
+    'CLAUDE_CODE_MAX_CONTEXT_TOKENS': '50000',
+    'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '2048',
+    'MAX_THINKING_TOKENS': '0',
+    'CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING': '1',
+    'API_TIMEOUT_MS': '150000',
+    'CLAUDE_CODE_MAX_RETRIES': '0',
+    'CLAUDE_CODE_GATEWAY_HINT_HEADERS': '1',
+    'DISABLE_AUTOUPDATER': '1',
+}
+
+
+def gateway_health(token):
+    request = urllib.request.Request('http://127.0.0.1:8787/health', headers={'x-api-key': token})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+
+def tasks_for(args):
+    selection = json.loads((BENCH / 'selection.json').read_text())[SELECTION_KEYS[args.bench]]['tasks']
+    if args.tasks:
+        unknown = [t for t in args.tasks if t not in selection]
+        if unknown:
+            sys.exit(f'not in the pre-registered selection: {unknown}')
+        return args.tasks
+    start = (args.block - 1) * 10
+    return selection[start:start + 10]
+
+
+def harbor_command(args, task, job_name):
+    command = [str(HARBOR), 'run', '-p', str(TASK_DIRS[args.bench] / task), '--env', 'docker',
+               '-a', 'claude-code', '-m', 'anthropic/meta-ai-whatsapp',
+               '--base-url', 'http://host.docker.internal:8787',
+               '--ak', f'version={CLAUDE_VERSION}', '--ak', 'permission_mode=dontAsk',
+               '--ak', 'allowed_tools=Glob,Grep,Read,Edit,Write,Bash', '--ak', 'disable_web_search=true',
+               '-o', str(args.jobs), '--job-name', job_name, '-n', '1', '-y', '--delete']
+    for name, value in AGENT_ENV.items():
+        command += ['--ae', f'{name}={value}']
+    if args.bench == 'tb':
+        # Terminal-Bench 4.0 gives agents 8 hours; pre-registration 11 caps it at 1.
+        command += ['--agent-timeout-multiplier', '0.125']
+    return command
+
+
+def read_result(job_dir):
+    trials = [p for p in job_dir.glob('*/result.json')]
+    if not trials:
+        return None
+    data = json.loads(trials[0].read_text())
+    verifier = data.get('verifier_result') or {}
+    rewards = verifier.get('rewards') or {}
+    exception = data.get('exception_info') or {}
+    started, finished = data.get('started_at'), data.get('finished_at')
+    return {'reward': rewards.get('reward'), 'exception': exception.get('exception_type'),
+            'exception_message': (exception.get('exception_message') or '')[:300],
+            'started_at': started, 'finished_at': finished}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--arm', choices=sorted(BOTS), required=True)
+    parser.add_argument('--bench', choices=sorted(TASK_DIRS), required=True)
+    parser.add_argument('--block', type=int, default=1, help='block of 10 tasks in selection order')
+    parser.add_argument('--tasks', nargs='*', help='explicit tasks (must be in the selection)')
+    parser.add_argument('--label', default='', help='suffix for job names, e.g. a rerun tag')
+    parser.add_argument('--jobs', type=Path, default=BENCH / 'jobs')
+    parser.add_argument('--reply-log', type=Path, required=True,
+                        help='the gateway reply log (WA_REPLY_LOG), to record which backend answered')
+    args = parser.parse_args()
+    token = TOKEN_FILE.read_text().strip()
+    gateway_revision = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=Path(__file__).resolve().parent,
+                                      capture_output=True, text=True).stdout.strip()
+    env = {**os.environ, 'HARBOR_TELEMETRY': '0', 'DOCKER_HOST': f'unix://{Path.home()}/.colima/evals/docker.sock',
+           'ANTHROPIC_AUTH_TOKEN': token, **AGENT_ENV}
+    env.pop('ANTHROPIC_API_KEY', None)
+    if args.bench == 'swe':
+        env['DOCKER_DEFAULT_PLATFORM'] = 'linux/amd64'  # SWE-bench images exist for x86_64 only
+    # The reply-log helpers and the CLIPPY quota guard read these variables.
+    os.environ['WA_EVAL_REPLY_LOG'] = str(args.reply_log)
+    if args.arm == 'clippy':
+        os.environ.setdefault('WA_EVAL_CLIPPY_PER_HOUR', '150')
+        os.environ.setdefault('WA_EVAL_CLIPPY_PER_DAY', '700')
+        os.environ.setdefault('WA_EVAL_QUOTA_LOGS', str(EV / 'wa-eval.g8Qrqn/replies-*-private.jsonl'))
+    args.jobs.mkdir(parents=True, exist_ok=True)
+    for task in tasks_for(args):
+        job_name = f'{args.arm}-{args.bench}-{task}{"-" + args.label if args.label else ""}'
+        job_dir = args.jobs / job_name
+        if read_result(job_dir):
+            print('done already', job_name, flush=True)
+            continue
+        quota_wait = wait_for_quota() if args.arm == 'clippy' else 0
+        health = gateway_health(token)
+        if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
+            sys.exit(f'gateway is not ready for {args.arm}: {health}')
+        offset = reply_log_offset()
+        begin = time.time()
+        print('running', job_name, 'quota wait', quota_wait, flush=True)
+        subprocess.run(harbor_command(args, task, job_name), env=env, cwd=BENCH,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        outcome = read_result(job_dir) or {'reward': None, 'exception': 'NoResult'}
+        record = {'arm': args.arm, 'bench': args.bench, 'task': task, 'job': job_name,
+                  'seconds': round(time.time() - begin, 1), 'gateway_revision': gateway_revision,
+                  'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'),
+                  'backends': backends_since(offset), **outcome}
+        with open(args.jobs / 'results.jsonl', 'a') as out:
+            out.write(json.dumps(record) + '\n')
+        print('result', job_name, 'reward', outcome.get('reward'), 'exception', outcome.get('exception'),
+              f'{record["seconds"]} s', 'backends', record['backends'], flush=True)
+
+
+if __name__ == '__main__':
+    main()
