@@ -43,6 +43,9 @@ AGENT_ENV = {
     'CLAUDE_CODE_MAX_RETRIES': '0',
     'CLAUDE_CODE_GATEWAY_HINT_HEADERS': '1',
     'DISABLE_AUTOUPDATER': '1',
+    # The system ripgrep harbor_whatsapp_agent.py installs, not the bundled one
+    # (which finds nothing in emulated x86-64 containers).
+    'USE_BUILTIN_RIPGREP': '0',
 }
 
 
@@ -116,6 +119,9 @@ def main():
     env.pop('ANTHROPIC_API_KEY', None)
     if args.bench == 'swe':
         env['DOCKER_DEFAULT_PLATFORM'] = 'linux/amd64'  # SWE-bench images exist for x86_64 only
+    # harbor_whatsapp_agent.py uploads the Claude Code release binary and ripgrep
+    # instead of apt-installing nodejs and npm in every container.
+    env['WA_LOCAL_SETUP'] = '1'
     # The reply-log helpers and the CLIPPY quota guard read these variables.
     os.environ['WA_EVAL_REPLY_LOG'] = str(args.reply_log)
     if args.arm == 'clippy':
