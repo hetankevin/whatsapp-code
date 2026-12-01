@@ -38,6 +38,7 @@ test('native Read ignores a misplaced display label while validating the actual 
  assert.deepEqual(readRange({file_path:'a.py',start_line:400,end_line:800}),{file_path:'a.py',offset:400,limit:401});
  assert.deepEqual(readRange({file_path:'a.py',start_line:401,limit:500}),{file_path:'a.py',offset:401,limit:500});
  assert.deepEqual(readRange({file_path:'a.py',start_line:9,end_line:3}),{file_path:'a.py',offset:9});
+ assert.deepEqual(readRange({file_path:'a.py',start_line:0,end_line:2000}),{file_path:'a.py',offset:1,limit:2000});
 });
 test('matched replies can carry a read-only call after an explanation', () => {
  const b=body();

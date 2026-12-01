@@ -661,6 +661,23 @@ function firstEditFrame(text) {
 }
 
 function firstExplainedEdit(text) {
+  // Z18: LLAMA_PROD puts the frame in its own fence after prose ("Let's edit the
+  // file:" then ``` EDIT ... END ```), often followed by a planned read or test
+  // (SWE-bench, December 1: 9 of the 17 replies that failed LLAMA block 5's turns).
+  // The fenced frame is the reply's first action when nothing before it is one
+  // (code shown as an illustration aside); the same tail rule applies.
+  const opening = /\r?\n[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n(?=EDIT[ \t]+\S+[ \t]+\d+[ \t]+\d+[ \t]*\r?\n)/.exec(text);
+  // After a claim that the work is done ("Tests passed! Here's the updated
+  // code:") a frame is a recap of an edit already made, not a new one.
+  const done = /\b(?:tests? (?:now )?pass(?:ed|es)?|(?:fix|change|edit) (?:is|was|has been) (?:done|made|applied)|(?:is|has been) (?:fixed|resolved)|already (?:fixed|applied|made))\b/i;
+  if (opening && !hasEarlierAction(withoutIllustrations(text.slice(0, opening.index))) && !done.test(text.slice(0, opening.index))) {
+    const rest = text.slice(opening.index + opening[0].length);
+    const closing = /\r?\n(END(?:[ \t]+[0-9a-f]{24})?)[ \t]*\r?\n[ \t]*\x60{3,}[ \t]*(?=\r?\n|$)/.exec(rest);
+    if (closing && !/^[ \t]*\x60{3}/m.test(rest.slice(0, closing.index)) &&
+        !ambiguousTail(rest.slice(closing.index + closing[0].length))) {
+      return parseLineFrame(rest.slice(0, closing.index + 1 + closing[1].length).trim());
+    }
+  }
   // Recover an ordinary frame announced in prose. Stop at the first END,
   // and only accept a tail if it is clearly announcing another action.
   const header = /\r?\n(?:[ \t]*\r?\n)*(?=EDIT[ \t]+\S+[ \t]+\d+[ \t]+\d+[ \t]*\r?\n)/.exec(text);
@@ -2244,10 +2261,12 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       // Z17: LLAMA_PROD gives Read the line range its EDIT frames use
       // (start_line and end_line, or start_line with limit) and sent the same call
       // back after a repair (SWE-bench, December 1: two sessions ended on it).
-      if (name === 'Read' && Number.isSafeInteger(input?.start_line) && input.start_line >= 1 && input.offset === undefined) {
+      // Z18: also from line 0 (LLAMA_PROD, "start_line": 0, "end_line": 2000).
+      if (name === 'Read' && Number.isSafeInteger(input?.start_line) && input.start_line >= 0 && input.offset === undefined) {
         const {start_line, end_line, ...readInput} = input;
-        const limit = readInput.limit ?? (Number.isSafeInteger(end_line) && end_line >= start_line ? end_line - start_line + 1 : undefined);
-        input = {...readInput, offset: start_line, ...(limit === undefined ? {} : {limit})};
+        const offset = Math.max(1, start_line);
+        const limit = readInput.limit ?? (Number.isSafeInteger(end_line) && end_line >= offset ? end_line - offset + 1 : undefined);
+        input = {...readInput, offset, ...(limit === undefined ? {} : {limit})};
       }
       if (!validate(input)) {
         // Name what is wrong, so the repair can fix that field.

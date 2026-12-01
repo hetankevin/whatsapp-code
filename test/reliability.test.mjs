@@ -1859,3 +1859,21 @@ test('failing test names are read from mocha, node TAP and pytest output', () =>
   assert.equal(failureReport('FAILED tests/a.py::test_b - x\n==== 1 failed, 1 error, 2 passed in 0.12s ====').complete, false);
   assert.equal(failureReport('passed').failing, null);
 });
+
+test('a fenced EDIT frame after prose is the reply\'s edit, unless the prose says the work is done', () => {
+  const request = lineEditRequest();
+  const handle = request.editableReads[0].read_id;
+  const fence = '\x60\x60\x60';
+  const frame = fence + '\nEDIT ' + handle + ' 8 8\n  return "new";\nEND\n' + fence;
+  const shown = 'The value is wrong. The fix:\n' + fence + '\nreturn "new";\n' + fence + '\n';
+  const text = shown + "Let's edit the file using the EDIT tool:\n" + frame +
+    '\nThis returns the new value. Then we run the tests:\n' + fence + '\n{"type": "tool_use", "name": "Bash", "input": {"command": "npm test"}}\n' + fence;
+  const {content} = parseReply(text, request, {matchedTurn: true});
+  assert.equal(content.length, 1);
+  assert.equal(content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
+  // A frame after "the fix is done" is a recap of an edit already made.
+  assert.throws(() => parseReply('Tests passed! The fix is done. Here is the updated code:\n' + frame, request, {matchedTurn: true}));
+  // As for an unfenced frame, only the first runs; a later frame waits for the next turn.
+  const later = parseReply("Let's edit it:\n" + frame + '\nOr instead:\n' + fence + '\nEDIT ' + handle + ' 8 8\n  return 2;\nEND\n' + fence, request, {matchedTurn: true});
+  assert.equal(later.content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
+});
