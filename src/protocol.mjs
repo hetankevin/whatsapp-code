@@ -1445,7 +1445,6 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
       prompt = build();
     }
   }
-  if (prompt.length > maxChars) throw new GatewayError(`Context is ${prompt.length} characters; the configured WhatsApp limit is ${maxChars}. Start a shorter session or reduce tool output. No context was truncated.`, 413);
   // The delta for a chat that has seen the transcript up to index seen - 1
   // (Meta's own last reply). That reply is repeated as Claude Code recorded it:
   // the results below refer to its tool_use ids, which the gateway assigned.
@@ -1489,9 +1488,13 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
         outputs.map((text, index) => '=== OUTPUT ' + (index + 1) + ' ===\n' + text).join('\n') + '\n=== END OF TOOL OUTPUTS ===';
     }
     delta += '\nCURRENT REQUEST:\n' + JSON.stringify(payload);
-    // Too long for one message: the caller starts a fresh chat with the trimmed full view.
+    // Too long for one message: the caller sends the trimmed full view instead.
     return delta.length <= fit ? delta : undefined;
   };
+  // A full view over the limit is fatal unless delta mode can send only what is
+  // new; the backend then refuses only if it needs the full view after all.
+  const tooLong = prompt.length > maxChars ? new GatewayError(`Context is ${prompt.length} characters; the configured WhatsApp limit is ${maxChars}. Start a shorter session or reduce tool output. No context was truncated.`, 413) : undefined;
+  if (tooLong && !(editOptions.delta && deltaPrompt)) throw tooLong;
   const taskUsedTools = !editFiles && !textOnly && taskIndex >= 0 &&
     taskMessages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
   // The test command the task's own request names, if any ("then run: npm test").
@@ -1542,7 +1545,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, toolDefaults: defaults};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, toolDefaults: defaults, tooLong};
 }
 
 function hasEarlierAction(prefix) {
