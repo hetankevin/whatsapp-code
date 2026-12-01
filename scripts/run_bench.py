@@ -65,7 +65,8 @@ def tasks_for(args):
 
 def harbor_command(args, task, job_name):
     command = [str(HARBOR), 'run', '-p', str(TASK_DIRS[args.bench] / task), '--env', 'docker',
-               '-a', 'claude-code', '-m', 'anthropic/meta-ai-whatsapp',
+               # Claude Code with the launcher's flags (scripts/harbor_whatsapp_agent.py).
+               '-a', 'harbor_whatsapp_agent:WhatsAppClaudeCode', '-m', 'anthropic/meta-ai-whatsapp',
                '--base-url', 'http://host.docker.internal:8787',
                '--ak', f'version={CLAUDE_VERSION}', '--ak', 'permission_mode=dontAsk',
                '--ak', 'allowed_tools=Glob,Grep,Read,Edit,Write,Bash', '--ak', 'disable_web_search=true',
@@ -106,6 +107,7 @@ def main():
     gateway_revision = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=Path(__file__).resolve().parent,
                                       capture_output=True, text=True).stdout.strip()
     env = {**os.environ, 'HARBOR_TELEMETRY': '0', 'DOCKER_HOST': f'unix://{Path.home()}/.colima/evals/docker.sock',
+           'PYTHONPATH': str(Path(__file__).resolve().parent),
            'ANTHROPIC_AUTH_TOKEN': token, **AGENT_ENV}
     env.pop('ANTHROPIC_API_KEY', None)
     if args.bench == 'swe':
