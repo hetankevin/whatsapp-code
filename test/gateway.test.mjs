@@ -519,6 +519,32 @@ test('an unfenced Muse reply with * or _ is asked for once more inside a fence',
   await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
   assert.equal(resolved.content[0].input.file_path, 'src/*x*.js');
 });
+test('Muse is told its sandbox is not the project, and a task it starts there gets one repair', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '1807055946647697@bot', child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const r = prepare(body()); let resolved = null, rejected = null;
+  w.pending = {id: 'outbound', request: r, messageIds: new Set(), repairCount: 0, resolve: x => {resolved = x}, reject: e => {rejected = e}};
+  // Muse's own task notice arrives on its own, not as a reply to the prompt.
+  await w.event({event: 'message', id: 't', target: 'root', edit: 'full', message: {conversation: 'A task is waiting for your review.'}});
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].prompt, /You started a task in your own environment/);
+  assert.match(writes[0].prompt, /Your own code sandbox and tasks run on a different computer/);
+  const fenced = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/x.js'}}]}) + '\n```';
+  await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
+  await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
+  assert.equal(resolved.content[0].input.file_path, 'src/x.js');
+  // A second task after the repair fails the request at once instead of timing out.
+  w.pending = {id: 'outbound2', request: r, messageIds: new Set(), repairCount: 1, resolve: x => {resolved = x}, reject: e => {rejected = e}};
+  await w.event({event: 'message', id: 't2', target: 'root', edit: 'full', message: {conversation: 'A task is waiting for your review.'}});
+  assert.match(rejected?.message ?? '', /own environment/);
+  // Other bots, and other unmatched notices, are only logged.
+  const m = Object.create(WhatsApp.prototype); const mw = [];
+  Object.assign(m, {bot: '867051314767696@bot', child: {stdin: {write: line => mw.push(line)}}});
+  m.pending = {id: 'o', request: r, messageIds: new Set(), repairCount: 0, resolve: () => {}, reject: e => {throw e}};
+  await m.event({event: 'message', id: 't3', target: 'root', edit: 'full', message: {conversation: 'A task is waiting for your review.'}});
+  assert.equal(mw.length, 0);
+});
 test('a bare tool_use object, alone, fenced after prose, or with a broken closing fence, is a tool call', () => {
   const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}, offset: {type: 'number'}, limit: {type: 'number'}}, required: ['file_path'], additionalProperties: false}},
     {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}}];

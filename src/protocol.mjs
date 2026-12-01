@@ -1845,6 +1845,10 @@ function answered(said) {
   return said.replace(/(?:^|\n)[ \t]*[*_#]*[ \t]*Follow-up questions?\b[\s\S]*$/i, '').trim();
 }
 
+// First-person reports of work done, or of results, in a reply.
+const workClaim = /\b(?:I(?:'ve| have)?[ \t]+(?:already[ \t]+)?(?:checked|searched|ran|tested|verified|created|wrote|saved|installed|built|compiled|executed|inspected|listed|confirmed)\b|What I (?:checked|did|ran|found|tried)\b|(?:is|was|were|are|has been|have been)[ \t]+(?:saved|written|created|installed|built|compiled|verified)[ \t]+(?:in|to|at|into|under|against)\b|verified against\b|all (?:\d+ )?(?:tests? |cases? )?pass(?:ing|ed)\b)/i;
+function claimsWork(said) { return workClaim.test(said); }
+
 function checkVerificationReply(request, calls, finalAttempt = false, text = '') {
   if (request.unfinishedVerification && calls.length === 0) {
     throw repairableError('The configured test is still failing. Request a tool to investigate or edit the implementation.');
@@ -1859,6 +1863,15 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
   if (!finalAttempt && calls.length === 0 && request.choice.type === 'auto' && request.validators?.size &&
       said.length <= 300 && !said.includes('\n\n') && announces) {
     throw repairableError('This reply announces a next step but requests no tool, so Claude Code would end the session before that step. Request the tool for it now (an EDIT frame for an edit), or give a final answer that reports the outcome or a concrete blocker.');
+  }
+  // Z20: Muse can do the task in its own code sandbox, a different computer, and
+  // report that work on the first reply (Terminal-Bench, December 1: "The regex
+  // is saved in /app/regex.txt and verified against 39 test cases"; "/app contains
+  // only regex.txt (left over from the previous task)"). Nothing has run on this
+  // project's machine yet. Ask once to use the tools, with no offer to resend.
+  if (!finalAttempt && calls.length === 0 && request.untouched && request.choice.type === 'auto' &&
+      request.validators?.size && claimsWork(answered(said))) {
+    throw repairableError('No tool has run in this task yet, so nothing has been checked, searched, created or tested on this project\'s machine. Anything run in your own sandbox happened on a different computer that does not have this project\'s files. Do the task with the listed tools now (Claude Code runs them on this project\'s machine): reply with the first tool call.');
   }
   // Z15: LLAMA_PROD often answers an issue in prose on a session's first reply, before
   // anything is read (SWE-bench, December 1: 3 of 10 sessions ended that way). In a coding

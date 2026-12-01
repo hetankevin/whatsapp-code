@@ -1227,6 +1227,23 @@ test('a reply that only announces the next step is asked once for the tool', () 
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
 });
 
+test('a first reply that reports work no tool did is asked to use the tools, without an offer to resend it', () => {
+  const tools = ['Read', 'Write', 'Bash', 'Grep'].map(name => ({name, input_schema: {type: 'object'}}));
+  const start = prepare({tools, messages: [{role: 'user', content: 'I have a sqlite database in /app/trunc.db that was truncated. Recover the rows into /app/recover.json.'}]});
+  // Muse's Terminal-Bench shapes: work done in its own sandbox, reported as done here.
+  const done = 'Done. The regex is saved in /app/regex.txt and verified against 39 test cases.';
+  const checked = "I can't complete this task yet: the file /app/trunc.db is not here.\n\nWhat I checked:\n- /app contains only regex.txt.";
+  for (const reply of [done, checked]) {
+    assert.throws(() => parseReply(reply, start, {matchedTurn: true}), error => /No tool has run in this task yet/.test(error.message) && !/send the same answer/.test(error.message));
+    assert.equal(parseReply(reply, start, {matchedTurn: true, finalAttempt: true}).content[0].text, reply);
+  }
+  // Not after a tool has run in the session, and not for a short answer with no claim.
+  const later = prepare({tools, messages: [{role: 'user', content: 'Recover the rows.'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'ls /app'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'trunc.db'}]}]});
+  assert.equal(parseReply(done, later, {matchedTurn: true}).content[0].text, done);
+  assert.equal(parseReply('Hello! What would you like to recover?', start, {matchedTurn: true}).content[0].type, 'text');
+});
 test('a prose answer before anything was opened is asked once to look at the code first', () => {
   const tools = ['Read', 'Edit', 'Bash', 'Grep'].map(name => ({name, input_schema: {type: 'object'}}));
   // LLAMA_PROD's SWE-bench shape: the issue text alone, answered in prose on the first reply.

@@ -8,7 +8,10 @@ import QRCode from 'qrcode';
 import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } from './protocol.mjs';
 
 const MUSE = '1807055946647697@bot';
-const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.';
+const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.' +
+  // Z20: Muse ran Terminal-Bench tasks in its own sandbox and reported that work
+  // (December 1: 4 of 5 tasks). Say where the project is.
+  ' This project is on another machine, reachable only through the listed tools, which Claude Code runs there. Your own code sandbox and tasks run on a different computer without this project\'s files, so do not use them for this work.';
 // Z16: the shared bot chat still holds the previous session's task, and LLAMA_PROD
 // can carry it over (SWE-bench, December 1: 2 of 17 sessions began by working on
 // the previous task's files). A full view sent after another session says so.
@@ -144,7 +147,20 @@ export class WhatsApp {
     // at a time; take the first reply chain that starts after this send.
     const museStart = p && this.bot === MUSE && !p.messageIds.size && e.edit === 'first' && !e.edit_target;
     // Match the original sent message; never route another chat/turn into this request.
-    if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) return this.logUnmatched(e);
+    if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) {
+      // Z20: Muse can start a task of its own instead of replying ("A task is
+      // waiting for your review."); the request then timed out with no reply.
+      if (p && this.bot === MUSE && p.request.validators?.size &&
+          /^\s*A task is waiting for your review\b/i.test(extractText(e.message, true) ?? '')) {
+        this.logUnmatched(e);
+        const error = new GatewayError('You started a task in your own environment. It runs on a different computer without this project\'s files, and nothing it does reaches this project. Do not use it: request the listed tools instead (Claude Code runs them on this project\'s machine).', 502);
+        error.repairable = true;
+        p.lastError = error;
+        clearTimeout(p.settle);
+        return this.repairOrReject(p);
+      }
+      return this.logUnmatched(e);
+    }
     p.messageIds.add(e.id);
     clearTimeout(p.quiet);
     if (!p.standard) this.silences = 0;
