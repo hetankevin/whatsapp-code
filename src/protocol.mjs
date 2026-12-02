@@ -609,6 +609,24 @@ function changedLines(before, after) {
   };
 }
 
+// Z32: an image the latest tool results returned (Claude Code's Read of a PNG, for example) goes
+// to WhatsApp as an image message with the prompt as its caption, so the bot sees it. One image
+// per request; others, and images from earlier turns, keep the text note. WA_IMAGES=0 turns it off.
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const attachedImages = new WeakSet();
+function latestImage(transcript) {
+  if (process.env.WA_IMAGES === '0') return undefined;
+  const last = transcript[transcript.length - 1];
+  if (last?.role !== 'user' || !Array.isArray(last.content)) return undefined;
+  for (const result of last.content) {
+    if (result.type !== 'tool_result' || !Array.isArray(result.content)) continue;
+    const image = result.content.find(b => b.type === 'image' && b.source?.type === 'base64' &&
+      IMAGE_TYPES.has(b.source.media_type) && typeof b.source.data === 'string');
+    if (image) { attachedImages.add(image); return {media_type: image.source.media_type, data: image.source.data}; }
+  }
+  return undefined;
+}
+
 function content(blocks, readIds, snapshots, editedView, notes, inToolResult = false) {
   if (typeof blocks === 'string') return blocks;
   if (!Array.isArray(blocks)) throw new GatewayError('Expected text or content blocks.');
@@ -619,6 +637,10 @@ function content(blocks, readIds, snapshots, editedView, notes, inToolResult = f
     // going (Terminal-Bench code-from-image and gcode-to-text ended on a 400).
     if (inToolResult && ['image', 'document'].includes(b.type)) {
       const kind = b.source?.media_type ?? (b.type === 'image' ? 'image' : 'document');
+      if (attachedImages.has(b)) return {type: 'text', text: `[${kind}: attached to this WhatsApp message. Look at the image.]`};
+      if (b.type === 'image' && IMAGE_TYPES.has(kind) && process.env.WA_IMAGES !== '0') {
+        return {type: 'text', text: `[${kind} from an earlier turn, not sent again. Read the file again to see it.]`};
+      }
       return {type: 'text', text: `[${kind} omitted: this model receives text only, so the file's content was not sent. Inspect it with command-line tools instead (for example file, strings, or a script that extracts what you need).]`};
     }
     if (b.type === 'tool_use') {
@@ -1309,6 +1331,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   if (!Array.isArray(body.messages) || !body.messages.length) throw new GatewayError('messages must be a nonempty array.');
   const transcript = withoutStockAttribution(body.messages);
   if (!transcript.length) throw new GatewayError('messages must contain a user task or conversation.');
+  const image = latestImage(transcript);
   if (body.thinking && body.thinking.type !== 'disabled') throw new GatewayError('Extended thinking is unavailable. Set MAX_THINKING_TOKENS=0.');
   if (body.output_config?.format || body.output_format) throw new GatewayError('Structured output API options are unsupported.');
   const tools = body.tools ?? [];
@@ -1773,7 +1796,7 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, untouched, touchedText, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong, image};
 }
 
 function hasEarlierAction(prefix) {

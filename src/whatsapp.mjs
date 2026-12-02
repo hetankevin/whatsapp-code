@@ -461,6 +461,8 @@ export class WhatsApp {
     const session = p.session === undefined ? p.request.sessionKey : p.session;
     const caps = standard ? 'none' : this.caps;
     const message = {id, prompt: sent, ...(session ? {session} : {}), ...(caps ? {caps} : {}), ...(this.target ? {bot: this.target} : {})};
+    // Z32: the image goes with the request's first message only; a repair or resend finds it in the chat.
+    if (p.request.image && !p.imageSent) { message.image = p.request.image.data; message.mime = p.request.image.media_type; p.imageSent = true; }
     this.transport?.active.set(this.target, this);
     this.child.stdin.write(JSON.stringify(message)+'\n', err => {
       if (err && this.pending === p && p.id === id) p.reject(err);

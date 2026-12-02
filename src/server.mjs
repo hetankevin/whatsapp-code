@@ -64,7 +64,11 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
       if (req.method !== 'POST' || url.pathname !== '/v1/messages') throw new GatewayError('Unknown endpoint.',404);
       if (!String(req.headers['content-type']??'').startsWith('application/json')) throw new GatewayError('Expected application/json.',415);
       const chunks=[]; let size=0;
-      for await (const chunk of req) {size+=chunk.length; if(size>1024*1024) throw new GatewayError('Request too large.',413); chunks.push(chunk);}
+      // Z32: 32 MB, the Messages API's own limit. At 1 MB, Claude Code's compaction request (the whole
+      // transcript) was refused with a 413, which Claude Code reads as "media too large": compaction
+      // failed and the session ended "Prompt is too long" (Terminal-Bench make-mips-interpreter and
+      // write-compressor). WhatsApp gets the trimmed view either way; images need the room too.
+      for await (const chunk of req) {size+=chunk.length; if(size>32*1024*1024) throw new GatewayError('Request too large.',413); chunks.push(chunk);}
       let body; try {body=JSON.parse(Buffer.concat(chunks));} catch {throw new GatewayError('Invalid JSON.');}
       // Opt-in experiment path (server started with WA_EXPERIMENT_RAW=1): send
       // one prompt exactly as given, with no coding protocol, and return text.

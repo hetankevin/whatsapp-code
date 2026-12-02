@@ -784,15 +784,41 @@ test('a WRITE frame writes a whole file without JSON escaping, as the reply\'s f
   // A Write call broken by escaping is pointed at the frame.
   assert.throws(() => write('{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"/app/a.py","content":"x = "a"\n"}}]}'), /WRITE path, then the file's lines/);
 });
+test('Z32: the latest tool result image is attached; older ones and WA_IMAGES=0 keep the text note', () => {
+  const tools = ['Read', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const png = () => ({type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo='}});
+  const messages = [{role: 'user', content: 'What does the picture show?'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: '/app/code.png'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: [png()]}]}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages, tools});
+  assert.deepEqual(r.image, {media_type: 'image/png', data: 'iVBORw0KGgo='});
+  assert.match(r.prompt, /\[image\/png: attached to this WhatsApp message\. Look at the image\.\]/);
+  assert.doesNotMatch(r.prompt, /iVBORw0KGgo/);
+  // A turn later the image is history: not attached again.
+  const later = [...structuredClone(messages), {role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'ls'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'code.png'}]}];
+  const r2 = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: later, tools});
+  assert.equal(r2.image, undefined);
+  assert.match(r2.prompt, /\[image\/png from an earlier turn, not sent again\. Read the file again to see it\.\]/);
+  process.env.WA_IMAGES = '0';
+  try {
+    const fresh = messages.map(m => m.role === 'user' && Array.isArray(m.content) ? {...m, content: [{...m.content[0], content: [png()]}]} : m);
+    const off = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: fresh, tools});
+    assert.equal(off.image, undefined);
+    assert.match(off.prompt, /\[image\/png omitted/);
+  } finally { delete process.env.WA_IMAGES; }
+});
 test('an image or PDF in a tool result becomes a text note; a user image is still refused', () => {
   const tools = ['Read', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
   const image = {type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo='}};
-  const messages = [{role: 'user', content: 'What does the picture show?'},
-    {role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: '/app/code.png'}}]},
-    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: [image]}]}];
+  const pdf = {type: 'document', source: {type: 'base64', media_type: 'application/pdf', data: 'JVBERi0='}};
+  const messages = [{role: 'user', content: 'What does the document show?'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: '/app/doc.pdf'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: [pdf]}]}];
   const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages, tools});
-  assert.match(r.prompt, /\[image\/png omitted: this model receives text only/);
-  assert.doesNotMatch(r.prompt, /iVBORw0KGgo/);
+  assert.match(r.prompt, /\[application\/pdf omitted: this model receives text only/);
+  assert.equal(r.image, undefined);
+  assert.doesNotMatch(r.prompt, /JVBERi0/);
   assert.throws(() => prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: [image]}], tools}), /Unsupported content type: image/);
 });
 test('a later call missing its type in a tool-call reply is still a call', () => {
@@ -854,4 +880,21 @@ test('deleting a bot chat goes to the transport for that bot, resets the chat st
   await assert.rejects(failing, /no app state keys/);
   muse.pending = {id: 'x'};
   await assert.rejects(muse.deleteChat(), /request is running/);
+});
+test('Z32: a compaction request over 1 MB is trimmed for WhatsApp, not refused with a 413', async () => {
+ let sent;
+ await withServer(async base => {
+  const out = n => 'x'.repeat(60000) + ' output ' + n;
+  const messages = [{role:'user',content:'Fix the build.'}];
+  for (let n = 0; n < 24; n++) {
+   messages.push({role:'assistant',content:[{type:'tool_use',id:'toolu_' + n,name:'Bash',input:{command:'make ' + n}}]});
+   messages.push({role:'user',content:[{type:'tool_result',tool_use_id:'toolu_' + n,content:out(n)}]});
+  }
+  messages.push({role:'user',content:'Your task is to create a detailed summary of the conversation so far.'});
+  const res = await fetch(base + '/v1/messages', {method:'POST', headers:{'content-type':'application/json','x-api-key':'test-key','x-claude-code-request-class':'compaction'},
+   body: JSON.stringify({model:'meta-ai-whatsapp', max_tokens:1024, messages, tools:[], tool_choice:{type:'none'}})});
+  assert.ok(JSON.stringify(messages).length > 1024 * 1024);
+  assert.equal(res.status, 200);
+  assert.ok(sent.length <= 60000);
+ }, async r => { sent = r.prompt; return parseReply('<summary>Fixing the build.</summary>', r, {matchedTurn:true}); });
 });

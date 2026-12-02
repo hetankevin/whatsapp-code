@@ -273,7 +273,7 @@ func main() {
 	}
 	defer cli.Disconnect()
 	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 4096), 1024*1024)
+	scanner.Buffer(make([]byte, 4096), 32*1024*1024) // a command may carry an image (base64)
 	for scanner.Scan() {
 		var cmd struct {
 			ID      string `json:"id"`
@@ -282,6 +282,8 @@ func main() {
 			Caps    string `json:"caps"`
 			Bot     string `json:"bot"`
 			Op      string `json:"op"`
+			Image   string `json:"image"` // base64; sent as an image message with the prompt as its caption
+			Mime    string `json:"mime"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &cmd); err != nil {
 			emit(map[string]any{"event": "error", "error": "Invalid command JSON"})
@@ -326,6 +328,31 @@ func main() {
 		}
 		c, cancel := context.WithTimeout(ctx, 40*time.Second)
 		msg := &waE2E.Message{Conversation: proto.String(cmd.Prompt)}
+		// An image a tool returned (Claude Code's Read of a PNG, for example): upload it and send it
+		// with the prompt as its caption, so the bot answers the prompt with the image in view.
+		if cmd.Image != "" {
+			data, derr := base64.StdEncoding.DecodeString(cmd.Image)
+			var up whatsmeow.UploadResponse
+			if derr == nil {
+				uc, ucancel := context.WithTimeout(ctx, 90*time.Second)
+				up, derr = cli.Upload(uc, data, whatsmeow.MediaImage)
+				ucancel()
+			}
+			if derr != nil {
+				cancel()
+				emit(map[string]any{"event": "error", "id": cmd.ID, "error": "image upload: " + derr.Error()})
+				continue
+			}
+			mime := cmd.Mime
+			if mime == "" {
+				mime = "image/png"
+			}
+			msg = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+				Caption: proto.String(cmd.Prompt), Mimetype: proto.String(mime),
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey,
+				FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+			}}
+		}
 		// Opt-in experiments. Whether the bot honors them is measured, not assumed.
 		meta := &waAICommon.BotMetadata{}
 		used := false
