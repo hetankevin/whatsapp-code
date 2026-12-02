@@ -16,6 +16,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waAICommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
@@ -280,6 +281,7 @@ func main() {
 			Session string `json:"session"`
 			Caps    string `json:"caps"`
 			Bot     string `json:"bot"`
+			Op      string `json:"op"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &cmd); err != nil {
 			emit(map[string]any{"event": "error", "error": "Invalid command JSON"})
@@ -303,6 +305,19 @@ func main() {
 		}
 		if bot.IsEmpty() || !cli.IsConnected() || !cli.IsLoggedIn() {
 			emit(map[string]any{"event": "error", "id": cmd.ID, "error": "WhatsApp is not ready"})
+			continue
+		}
+		// Delete the bot's chat on every device (whatsmeow's delete-chat app-state patch), so the next
+		// prompt starts a new chat. The bots keep their memory within a chat across tasks.
+		if cmd.Op == "delete_chat" {
+			c, cancel := context.WithTimeout(ctx, 40*time.Second)
+			err := cli.SendAppState(c, appstate.BuildDeleteChat(bot, time.Now(), nil, true))
+			cancel()
+			if err != nil {
+				emit(map[string]any{"event": "error", "id": cmd.ID, "error": "delete chat: " + err.Error()})
+			} else {
+				emit(map[string]any{"event": "chat_deleted", "id": cmd.ID, "bot": bot.String()})
+			}
 			continue
 		}
 		if cmd.ID == "" || strings.TrimSpace(cmd.Prompt) == "" || len(cmd.Prompt) > 240000 {

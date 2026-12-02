@@ -835,3 +835,23 @@ test('an answer a reminder rejected stands when the repair is unusable', async (
   await send('{"type": "tool_use", "name": "Test", "input": {}}');
   await assert.rejects(failed);
 });
+test('deleting a bot chat goes to the transport for that bot, resets the chat state, and is refused mid-request', async () => {
+  const writes = [];
+  const t = Object.assign(Object.create(SharedTransport.prototype), {instances: [], active: new Map(), chats: new Map(),
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const {mkdtemp} = await import('node:fs/promises'); const {tmpdir} = await import('node:os');
+  const dir = await mkdtemp(tmpdir() + '/wa-del-');
+  const muse = new WhatsApp({stateDir: dir, transport: t, target: '1807055946647697@bot'});
+  await t.dispatch({event: 'ready', bot: '1807055946647697@bot', serving: ['1807055946647697@bot']});
+  muse.lastOwner = 'old-session'; muse.chat = {owner: 'old-session', seen: 4, hash: 'h'};
+  const done = muse.deleteChat();
+  assert.equal(writes.at(-1).op, 'delete_chat'); assert.equal(writes.at(-1).bot, '1807055946647697@bot');
+  await t.dispatch({event: 'chat_deleted', id: writes.at(-1).id, bot: '1807055946647697@bot'});
+  await done;
+  assert.equal(muse.chat, null); assert.equal(muse.lastOwner, undefined);
+  const failing = muse.deleteChat();
+  await t.dispatch({event: 'error', id: writes.at(-1).id, error: 'delete chat: no app state keys'});
+  await assert.rejects(failing, /no app state keys/);
+  muse.pending = {id: 'x'};
+  await assert.rejects(muse.deleteChat(), /request is running/);
+});

@@ -55,6 +55,12 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
       if (req.method === 'HEAD' && url.pathname === '/api/hello') {res.writeHead(200); return res.end();}
       if (req.method === 'GET' && url.pathname === '/health') return sendJSON(200,{ready:backend.ready,status:backend.status,bot:backend.bot,...(backend.target?{target:backend.target}:{}),caps:backend.caps??process.env.WA_BOT_CAPS??null,...(backend.pairingCode?{pairing:backend.pairingCode}:{}),backend:backend.backendStatus,standardUntil:backend.standardUntil>Date.now()?new Date(backend.standardUntil).toISOString():null});
       if (req.method === 'GET' && url.pathname === '/v1/models') return sendJSON(200,{data:[{id:'meta-ai-whatsapp',type:'model',display_name:'Meta AI via WhatsApp (experimental)',created_at:'2026-11-09T00:00:00Z'}],has_more:false,first_id:'meta-ai-whatsapp',last_id:'meta-ai-whatsapp'});
+      // Delete this port's bot chat on every device, so the next prompt starts a new chat (the bots keep
+      // their memory within a chat across tasks). Refused while a request runs on it.
+      if (req.method === 'POST' && url.pathname === '/admin/delete-chat') {
+        if (!backend.deleteChat) throw new GatewayError('This backend cannot delete its chat.',501);
+        await backend.deleteChat(); return sendJSON(200,{deleted:true,bot:backend.bot});
+      }
       if (req.method !== 'POST' || url.pathname !== '/v1/messages') throw new GatewayError('Unknown endpoint.',404);
       if (!String(req.headers['content-type']??'').startsWith('application/json')) throw new GatewayError('Expected application/json.',415);
       const chunks=[]; let size=0;

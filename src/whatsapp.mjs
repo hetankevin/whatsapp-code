@@ -111,7 +111,7 @@ export class SharedTransport {
       const instance = this.active.get(e.bot) ?? this.instances.find(i => i.target === e.bot);
       return instance?.event(e);
     }
-    if (e.event === 'error' && e.id) return this.instances.find(i => i.pending?.id === e.id)?.event(e);
+    if ((e.event === 'error' || e.event === 'chat_deleted') && e.id) return this.instances.find(i => i.pending?.id === e.id || i.admin?.has(e.id))?.event(e);
     if (e.event === 'warning') return this.instances[0]?.event(e);
     if (e.event === 'pairing') {  // one pairing page and QR print; every port reports the state
       await this.instances[0]?.event(e);
@@ -188,6 +188,11 @@ export class WhatsApp {
     await writeFile(path.join(this.stateDir, 'pairing.html'), `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>whatsapp-code pairing</title><style>body{font:18px system-ui;max-width:640px;margin:40px auto}img{width:360px;height:360px}</style>${html}`, {mode: 0o600});
   }
   async event(e) {
+    // The answer to a deleteChat command.
+    if ((e.event === 'chat_deleted' || e.event === 'error') && e.id && this.admin?.has(e.id)) {
+      const wait = this.admin.get(e.id); this.admin.delete(e.id);
+      return e.event === 'chat_deleted' ? wait.resolve(e) : wait.reject(new GatewayError(e.error, 502));
+    }
     if (e.event === 'pairing') {
       if (e.status === 'code') {
         this.status = 'scan QR in ' + path.join(this.stateDir, 'pairing.html');
@@ -519,6 +524,18 @@ export class WhatsApp {
       signal?.removeEventListener('abort', p?.abort);
       this.pending = null;
     }
+  }
+  // Delete this bot's chat on every device (Kevin: always fine for the Meta AI and Muse chats). The
+  // next prompt starts a new chat, so the gateway also forgets what the chat had seen (delta state).
+  deleteChat() {
+    if (!this.ready) return Promise.reject(new GatewayError(`WhatsApp unavailable: ${this.status}`, 503));
+    if (this.pending) return Promise.reject(new GatewayError('A request is running on this chat.', 409));
+    const id = 'DEL' + randomBytes(8).toString('hex').toUpperCase();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.admin.delete(id); reject(new GatewayError('Deleting the chat timed out.', 504)); }, 60000);
+      (this.admin ??= new Map()).set(id, {resolve: e => { clearTimeout(timer); resolve(e); }, reject: error => { clearTimeout(timer); reject(error); }});
+      this.child.stdin.write(JSON.stringify({id, op: 'delete_chat', ...(this.target ? {bot: this.target} : {})}) + '\n');
+    }).then(e => { this.chat = null; this.lastOwner = undefined; return e; });
   }
   async close() {
     this.pending?.reject(new GatewayError('Gateway stopping.',503));
