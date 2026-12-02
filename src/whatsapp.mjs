@@ -35,6 +35,10 @@ const REPLY_NOW = '\n\nREPLY NOW to the CURRENT REQUEST above. Earlier tasks in 
   'Do not show code for someone else to apply: request the tool that reads, edits or runs it. ' +
   'Reply in plain text only to report a verified result, explain a blocker, or answer a question that needs no project file.';
 
+// Delta mode is on unless WA_DELTA=0: in the matched comparison on Muse it scored the same
+// (25 of 26 each) with 4.6 times less text sent and sessions about 25 percent faster.
+export const deltaMode = () => process.env.WA_DELTA !== '0';
+
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
   if (!message || typeof message !== 'object' || depth > 4) return null;
@@ -85,7 +89,7 @@ export class SharedTransport {
     this.chats = new Map();
     this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
       env: {...process.env, WA_STATE_DIR: stateDir, WA_BOT_JID: [...new Set(bots)].join(','),
-        ...(process.env.WA_DELTA === '1' ? {WA_BOT_SESSION: 'task'} : {})},
+        ...(deltaMode() ? {WA_BOT_SESSION: 'task'} : {})},
       stdio: ['pipe', 'pipe', 'inherit']
     });
     this.child.on('error', e => this.failAll(`Transport could not start: ${e.message}. Run npm run build.`));
@@ -108,7 +112,12 @@ export class SharedTransport {
       return instance?.event(e);
     }
     if (e.event === 'error' && e.id) return this.instances.find(i => i.pending?.id === e.id)?.event(e);
-    if (e.event === 'pairing') return this.instances[0]?.event(e);
+    if (e.event === 'warning') return this.instances[0]?.event(e);
+    if (e.event === 'pairing') {  // one pairing page and QR print; every port reports the state
+      await this.instances[0]?.event(e);
+      for (const other of this.instances.slice(1)) Object.assign(other, {status: this.instances[0].status, pairingCode: this.instances[0].pairingCode});
+      return;
+    }
     for (const instance of this.instances) await instance.event(e);
   }
   close() {
@@ -138,7 +147,7 @@ export class WhatsApp {
     // is new (see prepare's deltaPrompt and plan below). this.chat records which
     // Claude Code session it continues, how much of that transcript it has seen,
     // and the chain hash at that point.
-    this.delta = process.env.WA_DELTA === '1';
+    this.delta = deltaMode();
     this.ready = false;
     this.stateDir = stateDir;
     this.timeout = timeout;
@@ -154,7 +163,7 @@ export class WhatsApp {
     }
     this.chat = null;
     this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
-      env: {...process.env, WA_STATE_DIR: stateDir, ...(process.env.WA_DELTA === '1' ? {WA_BOT_SESSION: 'task'} : {})},
+      env: {...process.env, WA_STATE_DIR: stateDir, ...(deltaMode() ? {WA_BOT_SESSION: 'task'} : {})},
       stdio: ['pipe', 'pipe', 'inherit']
     });
     this.child.on('error', e => this.fail(`Transport could not start: ${e.message}. Run npm run build.`));
@@ -182,10 +191,14 @@ export class WhatsApp {
     if (e.event === 'pairing') {
       if (e.status === 'code') {
         this.status = 'scan QR in ' + path.join(this.stateDir, 'pairing.html');
+        this.pairingCode = e.code;
         const image = await QRCode.toDataURL(e.code, {width: 360, margin: 3});
+        console.error('\nLink WhatsApp: on your phone open WhatsApp → Settings → Linked devices → Link a device, and scan:\n' +
+          await QRCode.toString(e.code, {type: 'terminal', small: true}));
         await this.pairingPage(`<h1>Link WhatsApp</h1><p>On your phone: WhatsApp → Settings → Linked devices → Link a device.</p><img src="${image}" alt="WhatsApp pairing QR"><p>This links the local whatsapp-code client to your account. The app processes only Meta AI replies, though a linked device has account-level access. Keep this page private.</p>`);
         console.error(`Pairing QR ready: ${path.join(this.stateDir,'pairing.html')}`);
       } else {
+        this.pairingCode = undefined;
         this.status = 'pairing ' + e.status + (e.error ? ': ' + e.error : '');
         console.error(this.status);
         await this.pairingPage(`<h1>Pairing ${e.status === 'success' ? 'complete' : 'ended'}</h1><p>Check the gateway terminal for connection status. Restart npm start if pairing expired.</p>`);
@@ -193,11 +206,13 @@ export class WhatsApp {
       return;
     }
     if (e.event === 'ready') {
-      if (this.target && !(e.serving ?? [e.bot]).includes(this.target)) return this.fail(`The transport does not serve ${this.target}.`);
-      this.ready = true; this.status = 'ready'; this.bot = this.target ?? e.bot;
+      if (this.target && !(e.serving ?? [e.bot]).includes(this.target)) return this.fail(this.target === MUSE
+        ? 'Muse is not available on this WhatsApp account yet: open the Muse chat once on your phone, then restart the gateway.'
+        : `The transport does not serve ${this.target}.`);
+      this.ready = true; this.status = 'ready'; this.bot = this.target ?? e.bot; this.pairingCode = undefined;
       if (this.pending?.awaitingReconnect) this.resendInterrupted(this.pending);
       await this.pairingPage('<h1>WhatsApp connected</h1><p>You can close this page and start whatsapp-code.</p>');
-      console.error(`WhatsApp ready (${e.bot}).` + (this.disconnectedAt ? ` Reconnected after ${((Date.now() - this.disconnectedAt) / 1000).toFixed(1)} s.` : ''));
+      console.error(`WhatsApp ready (${this.bot}).` + (this.disconnectedAt ? ` Reconnected after ${((Date.now() - this.disconnectedAt) / 1000).toFixed(1)} s.` : ''));
       this.disconnectedAt = 0;
       return;
     }
@@ -209,6 +224,7 @@ export class WhatsApp {
       console.error(`WhatsApp disconnected at ${new Date().toISOString()}; waiting for the transport to reconnect.`);
       return;
     }
+    if (e.event === 'warning') { console.error(e.error); return; }
     if (['fatal','logged_out'].includes(e.event)) return this.fail(e.error ?? e.event);
     if (e.event === 'error') {
       if (!e.id) this.fail(e.error);

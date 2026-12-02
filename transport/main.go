@@ -178,12 +178,17 @@ func main() {
 						}
 					}
 				}
+				// An extra bot this device cannot use (Muse before its chat has synced) is skipped,
+				// so the other chats still work; its instance reports it unavailable.
+				usable := extra[:0]
 				for _, j := range extra {
 					if j == types.MuseJID && !museRootPresent(c, cli) {
-						emit(map[string]any{"event": "error", "error": "Muse needs its chat secret on this device: open the Muse chat once on the phone so it syncs, then restart."})
-						return
+						emit(map[string]any{"event": "warning", "error": "Muse needs its chat secret on this device: open the Muse chat once on the phone so it syncs, then restart."})
+						continue
 					}
+					usable = append(usable, j)
 				}
+				extra = usable
 				// Discovery still returns the retired phone-number address on some
 				// accounts. Use Meta AI's current bot address unless explicitly overridden.
 				if chosen == types.MetaAIJID && os.Getenv("WA_BOT_JID") == "" {
