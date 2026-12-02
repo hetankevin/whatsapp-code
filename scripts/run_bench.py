@@ -159,6 +159,13 @@ def main():
             continue
         quota_wait = wait_for_quota() if args.arm == 'clippy' else 0
         health = gateway_health(token, args.port)
+        # CLIPPY: while the gateway answers from the standard backend (CLIPPY silent, usually its
+        # quota), a task would run on LLAMA_PROD and not count; wait for CLIPPY instead.
+        while args.arm == 'clippy' and (health.get('standardUntil') or 0) > time.time() * 1000:
+            until = time.strftime('%H:%M', time.localtime(health['standardUntil'] / 1000))
+            print(f'waiting for CLIPPY (gateway on the standard backend until {until})', flush=True)
+            time.sleep(max(60, min(900, health['standardUntil'] / 1000 - time.time() + 30)))
+            health = gateway_health(token, args.port)
         if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
             sys.exit(f'gateway is not ready for {args.arm}: {health}')
         # LLAMA is the Meta AI bot with no capabilities declared; CLIPPY needs the default ones.
