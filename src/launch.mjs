@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stateDir } from './server.mjs';
 import { compact, coding, parseHarnessArgs } from './prompts.mjs';
 import { loadProjectContext } from './project-context.mjs';
@@ -36,7 +37,8 @@ Object.assign(env,{
  ANTHROPIC_BASE_URL:base, ANTHROPIC_AUTH_TOKEN:token,
  ANTHROPIC_MODEL:'meta-ai-whatsapp',ANTHROPIC_DEFAULT_OPUS_MODEL:'meta-ai-whatsapp',ANTHROPIC_DEFAULT_SONNET_MODEL:'meta-ai-whatsapp',ANTHROPIC_DEFAULT_HAIKU_MODEL:'meta-ai-whatsapp',
  CLAUDE_CODE_SUBAGENT_MODEL:'meta-ai-whatsapp',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
- MAX_THINKING_TOKENS:'0',CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:'1',API_TIMEOUT_MS:'600000',CLAUDE_CODE_MAX_RETRIES:'0'
+ MAX_THINKING_TOKENS:'0',CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:'1',API_TIMEOUT_MS:'600000',CLAUDE_CODE_MAX_RETRIES:'0',
+ CLAUDE_CODE_DISABLE_CLAUDE_MDS:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'
 });
 const headers = [];
 if (editFiles.length) {
@@ -71,11 +73,17 @@ const inGit = background && !ownWorktree && process.env.WA_BG_WORKTREE !== '0' &
   spawnSync('git', ['rev-parse', '--is-inside-work-tree'], {encoding: 'utf8'}).stdout?.trim() === 'true';
 const gitRoot = inGit ? spawnSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).stdout.trim() : '';
 const linked = inGit ? ['node_modules'].filter(name => existsSync(path.join(gitRoot, name))) : [];
-const args=[editFiles.length ? '--bare' : '--safe-mode','--setting-sources','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
+// Isolation from the person's own Claude Code setup: no settings files (hooks, plugins, permissions),
+// no MCP servers, no skills or custom commands, no CLAUDE.md or auto memory (env below). Safe mode did
+// the same but also turns off the status line this launcher sets; fixed-file mode keeps --bare.
+const args=[...(editFiles.length ? ['--bare'] : ['--disable-slash-commands']),'--setting-sources','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
  '--settings', JSON.stringify({
    attribution: {commit: '', pr: '', sessionUrl: false},
    includeGitInstructions: false,
    awaySummaryEnabled: false,
+   // whatsapp-code's status line: which Meta AI bot answers and whether WhatsApp is connected.
+   // An explicit --settings statusLine still runs in safe mode, where plugin hooks do not.
+   statusLine: {type: 'command', command: 'node ' + JSON.stringify(fileURLToPath(new URL('./statusline.mjs', import.meta.url))), padding: 0},
    ...(linked.length ? {worktree: {symlinkDirectories: linked}} : {})
  }),
  ...(inGit ? ['--worktree'] : []),
