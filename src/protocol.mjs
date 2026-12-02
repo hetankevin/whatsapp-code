@@ -240,6 +240,58 @@ function envelopBareCalls(text) {
   return out + text.slice(i);
 }
 
+// Index of the } that closes the object opening at text[from], or -1.
+function closingBrace(text, from) {
+  let depth = 0, quoted = false;
+  for (let j = from; j < text.length; j++) {
+    const c = text[j];
+    if (quoted) { if (c === '\\') j++; else if (c === '"') quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return j;
+  }
+  return -1;
+}
+
+// LLAMA_PROD sometimes writes a call in its own function format, {"type": "function", "name": ...,
+// "parameters": {...}}, at times with schema-style values ({"type": "string", "value": "..."}).
+// December 1: a Bash call in this form was accepted as a plain answer, so the command never ran and
+// the session ended. For a tool this request offers, rewrite it as a tool_use block.
+function functionCallsAsToolUse(text, tools) {
+  if (!/\{\s*"type"\s*:\s*"function"/.test(text)) return text;
+  const plain = value => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join() === 'type,value'
+    ? value.value : value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, plain(inner)])) : value;
+  let out = '', i = 0;
+  for (;;) {
+    const start = text.slice(i).search(/\{\s*"type"\s*:\s*"function"/);
+    if (start < 0) break;
+    const from = i + start, end = closingBrace(text, from);
+    if (end < 0) break;
+    let call;
+    try { call = JSON.parse(text.slice(from, end + 1)); } catch {}
+    const name = call?.name ?? call?.function?.name;
+    const params = call?.parameters ?? call?.arguments ?? call?.function?.arguments;
+    const input = typeof params === 'string' ? (() => { try { return JSON.parse(params); } catch {} })() : params;
+    out += text.slice(i, from) + (tools?.has(name) && input && typeof input === 'object'
+      ? JSON.stringify({type: 'tool_use', name, input: plain(input)}) : text.slice(from, end + 1));
+    i = end + 1;
+  }
+  return out + text.slice(i);
+}
+
+// A call envelope written straight into prose, with no code fence (LLAMA_PROD: "Running the tests
+// now: {...} We will see."): fence the first one, so the rules for a call shown after prose apply.
+function fenceLoneEnvelope(text) {
+  // Only a single call: two actions joined by prose stay ambiguous.
+  if (/^\s*[{[]/.test(text) || /\x60{3}/.test(text) || (text.match(/"tool_use"/g) ?? []).length !== 1) return text;
+  const from = text.search(/\{\s*"content"\s*:\s*\[\s*\{\s*"type"\s*:\s*"tool_use"/);
+  if (from < 0) return text;
+  const end = closingBrace(text, from);
+  if (end < 0) return text;
+  return text.slice(0, from).trimEnd() + '\n\x60\x60\x60json\n' + text.slice(from, end + 1) + '\n\x60\x60\x60\n' + text.slice(end + 1).trimStart();
+}
+
 // The first balanced {...} or [...] at the start of text, or undefined.
 function firstJSONValue(text) {
   if (!/^[{[]/.test(text)) return;
@@ -2184,14 +2236,20 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   // the READ_ID label before the real id and range means the same frame.
   const original = raw.trim().replace(/^([ \t]*EDIT)[ \t]+READ_ID[ \t]*[:=]?[ \t]+(?=\S+[ \t]+\d+[ \t]+\d+[ \t]*$)/gm, '$1 ');
   const fence = /^(\x60{3,})(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/i.exec(original);
+  // A reply that opens with a fenced call and then only comments on it ("This runs the tests."; the
+  // fence sometimes glued to the JSON): the call is the reply. LLAMA_PROD did this often on December 1,
+  // and the comment made the whole reply unparseable. A second call or frame after it keeps the old rules.
+  const lead = !fence && /^(\x60{3,})(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n?\1[ \t]*(?:\r?\n([\s\S]*))?$/i.exec(original);
+  const leadCall = lead && /"tool_use"|"type"\s*:\s*"function"/.test(lead[2]) &&
+    !/\x60{3}|"tool_use"|"type"\s*:\s*"function"|^[ \t]*(?:EDIT|WRITE|REPLACE|FILE:)[ \t]/m.test(lead[3] ?? '') ? lead[2].trim() : null;
   // A repeated END after a complete frame carries no source. Keep the first.
-  let unwrapped = fence ? fence[2].trim() : original;
+  let unwrapped = fence ? fence[2].trim() : leadCall ?? original;
   // A stray END line after a JSON reply carries nothing.
   if (!/^[ \t]*(?:EDIT|REPLACE|WRITE)[ \t]/m.test(unwrapped)) unwrapped = unwrapped.replace(/\r?\n[ \t]*END[ \t]*$/, '').trim();
   const trimmed = /^[ \t]*(?:EDIT|REPLACE)[ \t]+\S+[ \t]+\d+/m.test(unwrapped)
     ? unwrapped.replace(/^END(?:[ \t]+END)+[ \t]*$/gm, 'END')
       .replace(/^(END(?:[ \t]+\S+)?)[ \t]*(?:\r?\n[ \t]*END[ \t]*)+$/gm, '$1')
-    : envelopBareCalls(unwrapped);
+    : fenceLoneEnvelope(envelopBareCalls(functionCallsAsToolUse(unwrapped, request.validators)));
   if (!trimmed) throw repairableError('Meta AI returned no content.');
   // Consumer WhatsApp supplies no tokenizer counts. These are estimates, not billing data.
   const usage = {input_tokens: Math.ceil((request.fullChars ?? request.prompt.length) / 4), output_tokens: Math.ceil(raw.length / 4)};

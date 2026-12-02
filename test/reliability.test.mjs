@@ -1977,3 +1977,23 @@ test('the post-compaction pointer to the session transcript stays out of the Wha
     assert.match(request.prompt, /Continue the conversation\./);
   }
 });
+
+test('LLAMA tool calls wrapped in prose: function format, an unfenced call, a fenced call with a comment after it', () => {
+  const S = (props, required) => ({type: 'object', properties: props, required, additionalProperties: false});
+  const tools = [{name: 'Bash', description: 'Bash', input_schema: S({command: {type: 'string'}, timeout: {type: 'number'}}, ['command'])},
+    {name: 'Glob', description: 'Glob', input_schema: S({pattern: {type: 'string'}}, ['pattern'])}];
+  const request = () => prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, tools, messages: [{role: 'user', content: 'Fix it.'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 't', name: 'Bash', input: {command: 'ls'}}]}, {role: 'user', content: [{type: 'tool_result', tool_use_id: 't', content: 'a.py'}]}]});
+  const F = '\x60\x60\x60';
+  const calls = text => parseReply(text, request(), {matchedTurn: true}).content.map(block => [block.name, block.input]);
+  // Its own function format (December 1: this Bash call was accepted as a plain answer and never ran).
+  assert.deepEqual(calls(`${F}\n{"type": "function", "name": "Bash", "parameters": {"command": "pytest -x", "timeout": 120000}}\n${F}\nThis runs the tests.`),
+    [['Bash', {command: 'pytest -x', timeout: 120000}]]);
+  assert.deepEqual(calls(`Let's find it.\n${F}json\n{"type": "function", "name": "Glob", "parameters": {"pattern": {"type": "string", "value": "**/a.py"}}}\n${F}`),
+    [['Glob', {pattern: '**/a.py'}]]);
+  // A call written straight into prose, and a fenced call followed only by a comment.
+  assert.deepEqual(calls('Running the tests now:\n{"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}}\nWe will see.'), [['Bash', {command: 'pytest'}]]);
+  assert.deepEqual(calls(`${F}\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pytest"}}]}${F}\nThis might help us find the bug.`), [['Bash', {command: 'pytest'}]]);
+  // A function-format call for a tool this request does not offer stays unparsed.
+  assert.throws(() => calls(`${F}\n{"type": "function", "name": "WebSearch", "parameters": {"query": "x"}}\n${F}\nThen we read.`));
+});
