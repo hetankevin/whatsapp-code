@@ -1947,3 +1947,10 @@ test('a fenced EDIT frame after prose is the reply\'s edit, unless the prose say
   const later = parseReply("Let's edit it:\n" + frame + '\nOr instead:\n' + fence + '\nEDIT ' + handle + ' 8 8\n  return 2;\nEND\n' + fence, request, {matchedTurn: true});
   assert.equal(later.content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
 });
+
+test('a bare text block is a final answer', () => {
+  const request = prepare({tools: [], messages: [{role: 'user', content: 'Where is the folder testwa?'}]});
+  const reply = parseReply('{"type": "text", "text": "The folder testwa is in the current directory."}', request, {matchedTurn: true});
+  assert.equal(reply.content[0].type, 'text');
+  assert.equal(reply.content[0].text, 'The folder testwa is in the current directory.');
+});

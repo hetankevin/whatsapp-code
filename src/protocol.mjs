@@ -2290,6 +2290,12 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   if (matchedTurn && Array.isArray(obj) && obj.length > 0 && obj.every(block => block?.type === 'text' && typeof block.text === 'string')) {
     obj = {content: obj};
   }
+  // A single bare text block is a final answer too (LLAMA_PROD, December 1: {"type": "text",
+  // "text": "The folder 'testwa' is located in ..."} was rejected twice as "no content").
+  if (matchedTurn && obj && typeof obj === 'object' && !Array.isArray(obj) && obj.type === 'text' &&
+      typeof obj.text === 'string' && !Object.hasOwn(obj, 'content')) {
+    obj = {content: [{type: 'text', text: obj.text}]};
+  }
   // The whole envelope sometimes arrives wrapped in a one-element array.
   if (matchedTurn && Array.isArray(obj) && obj.length === 1 && obj[0] && typeof obj[0] === 'object' &&
       !Array.isArray(obj[0]) && Array.isArray(obj[0].content)) obj = obj[0];
