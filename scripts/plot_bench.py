@@ -113,7 +113,7 @@ def refresh():
     rows = [json.loads(line) for line in (EV / 'bench/jobs/results.jsonl').read_text().splitlines() if line.strip()]
     for r in rows:
         # Infrastructure, not the model, ended the attempt: the WhatsApp request timed out (the 504s
-        # before z28), the transport's deadline passed, Meta could not generate a reply, or the
+        # before z28), WhatsApp was disconnected, the transport's deadline passed, Meta could not generate a reply, or the
         # connection to the gateway dropped, or the gateway refused an image a tool returned (fixed
         # in z25). The attempt is void and the task is run again. A model that sent no valid call
         # after the repair is a failure.
@@ -127,8 +127,8 @@ def refresh():
                         continue
                     if o.get('type') == 'result':
                         final = str(o.get('result') or '')
-        r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z32_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
-                                           r'WhatsApp Meta AI could not generate a response|Unsupported content type: image)'
+        r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
+                                           r'WhatsApp Meta AI could not generate a response|Unsupported content type: image|WhatsApp unavailable)'
                                            r'|Connection dropped)', final))
         # Failed before Claude Code first called the model: harbor's agent-setup
         # timeout, or the apt install of the old setup exiting non-zero.
@@ -150,9 +150,11 @@ def refresh():
 
 
 
-# Before z32 the gateway refused request bodies over 1 MB with a 413, which Claude Code reads as "media too
-# large": compaction failed and the session ended "Prompt is too long". Those runs are void; later ones count.
-Z32_LIVE = '2026-12-02T08:13:36Z'  # deploy-z32.sh resumed the queues at 03:13:36 EST
+# Before z33 a compaction request whose transcript held large written files (Write contents, Edit strings) was
+# refused with the gateway's own 413 ("Context is N characters"), which Claude Code reads as a size error it
+# cannot fix: compaction failed ("media_unstrippable") and the session ended "Prompt is too long". Those runs
+# are void (z32 raised the body limit but missed this cause); later ones count. Set when z33 goes live.
+Z33_LIVE = '2026-12-02T23:59:00Z'
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
 CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into the chat mid-task (HANDOFF, December 1)

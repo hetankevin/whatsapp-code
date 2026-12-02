@@ -170,6 +170,9 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
       if (res.destroyed) return;
       const status = err instanceof GatewayError ? err.status : 500;
       const payload = {type:'error',error:{type:status===401?'authentication_error':status<500?'invalid_request_error':'api_error',message:err.message}};
+      // Z32: every error answer goes to the log (status, request class, the message's first line, no
+      // content), so a session that ended on one can be traced (the compaction 413 was invisible).
+      if (status !== 401) console.error(`${new Date().toISOString()} ${req.method} ${req.url.split('?')[0]} -> ${status} [${req.headers['x-claude-code-request-class'] ?? '-'}] ${String(err.message).split('\n')[0].slice(0, 200)}`);
       if (!res.headersSent) sendJSON(status,payload);
       else if (!res.destroyed) {res.write(`event: error\ndata: ${JSON.stringify(payload)}\n\n`);res.end();}
     } finally {clearInterval(ping); if(locked) release();}

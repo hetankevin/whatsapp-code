@@ -1695,6 +1695,52 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
       prompt = build();
     }
   }
+  // Z32: a compaction request must not fail. The files the model wrote (Write
+  // contents, Edit strings) are not tool outputs, so the steps above left them,
+  // and a session that wrote a 38,000-character interpreter could not be
+  // compacted: the 413 below ended it ("Prompt is too long"; make-mips-interpreter,
+  // write-compressor). The summary needs what was done, not every line written:
+  // first omit those inputs outside the latest exchange, then cut the largest
+  // remaining blocks anywhere to their start and end until the request fits.
+  if (prompt.length > fit && editOptions.compactionSummary) {
+    const slots = [];
+    messages.forEach((message, index) => {
+      if (!Array.isArray(message.content)) return;
+      for (const block of message.content) {
+        if (block.type === 'tool_use' && block.input && typeof block.input === 'object') {
+          for (const key of Object.keys(block.input)) {
+            if (typeof block.input[key] === 'string' && block.input[key].length > 1000) slots.push({index, get: () => block.input[key], set: v => { block.input[key] = v; }});
+          }
+        }
+      }
+    });
+    const older = slots.filter(slot => slot.index < messages.length - 2).sort((a, b) => b.get().length - a.get().length);
+    for (const slot of older) {
+      if (prompt.length <= fit) break;
+      slot.set('[' + slot.get().length + ' characters omitted to fit the WhatsApp limit; the file holds them.]');
+      omittedOutputs++;
+      prompt = build();
+    }
+    const text = block => typeof block.content === 'string' ? block.content
+      : Array.isArray(block.content) ? block.content.map(part => part?.text ?? '').join('\n') : '';
+    for (let round = 0; prompt.length > fit && round < 200; round++) {
+      const candidates = [...slots.filter(slot => slot.get().length > 2400)];
+      messages.forEach((message, index) => {
+        if (index === messages.length - 1 || !Array.isArray(message.content)) return;
+        for (const block of message.content) {
+          if (block.type === 'tool_result' && text(block).length > 2400) candidates.push({get: () => text(block), set: v => { block.content = v; }});
+          if (block.type === 'text' && block.text.length > 2400) candidates.push({get: () => block.text, set: v => { block.text = v; }});
+        }
+      });
+      if (!candidates.length) break;
+      const slot = candidates.sort((a, b) => b.get().length - a.get().length)[0];
+      const full = slot.get();
+      const keep = Math.max(2000, full.length - (prompt.length - fit) - 400);
+      slot.set(full.slice(0, Math.ceil(keep * 0.6)) + '\n[' + (full.length - keep) + ' characters omitted to fit the WhatsApp limit.]\n' + full.slice(full.length - (keep - Math.ceil(keep * 0.6))));
+      shortenedOutputs++;
+      prompt = build();
+    }
+  }
   // The delta for a chat that has seen the transcript up to index seen - 1
   // (Meta's own last reply). That reply is repeated as Claude Code recorded it:
   // the results below refer to its tool_use ids, which the gateway assigned.

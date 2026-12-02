@@ -898,3 +898,20 @@ test('Z32: a compaction request over 1 MB is trimmed for WhatsApp, not refused w
   assert.ok(sent.length <= 60000);
  }, async r => { sent = r.prompt; return parseReply('<summary>Fixing the build.</summary>', r, {matchedTurn:true}); });
 });
+test('Z32: a compaction request whose transcript holds a large written file is trimmed to fit, not refused', () => {
+ const program = Array.from({length: 900}, (_, i) => `int f${i}(int x) { return x * ${i} + ${i % 7}; }`).join('\n');
+ const messages = [{role:'user',content:'Write an interpreter in /app/vm.c and run it.'},
+  {role:'assistant',content:[{type:'tool_use',id:'w1',name:'Write',input:{file_path:'/app/vm.c',content:program}}]},
+  {role:'user',content:[{type:'tool_result',tool_use_id:'w1',content:'File created successfully at: /app/vm.c'}]},
+  {role:'assistant',content:[{type:'tool_use',id:'b1',name:'Bash',input:{command:'gcc /app/vm.c -o /app/vm && /app/vm'}}]},
+  {role:'user',content:[{type:'tool_result',tool_use_id:'b1',content:'ok'}]},
+  {role:'user',content:'Your task is to create a detailed summary of the conversation so far.'}];
+ assert.ok(program.length > 30000);
+ const body = () => ({model:'meta-ai-whatsapp',max_tokens:1024,messages:structuredClone(messages),tools:[],tool_choice:{type:'none'}});
+ const r = prepare(body(), 30000, false, undefined, {compactionSummary:true});
+ assert.ok(r.prompt.length <= 30000);
+ assert.match(r.prompt, /characters omitted to fit the WhatsApp limit; the file holds them/);
+ assert.match(r.prompt, /gcc \/app\/vm\.c/);
+ // An ordinary request is not trimmed this way.
+ assert.throws(() => prepare({...body(), tools:[{name:'Bash',description:'Bash',input_schema:{type:'object'}}], tool_choice:{type:'auto'}}, 30000), /Context is \d+ characters/);
+});
