@@ -171,12 +171,18 @@ export class WhatsApp {
       // Z26: while Muse's agent reports it is working, keep the request open
       // (up to museMaxWait from the send): on heavy tasks it can work in its own
       // sandbox for minutes before it answers, and the request used to time out.
+      // Z28: a working signal holds the request until museMaxWait, not for one more
+      // timeout. The agent reports when it starts and about two minutes in, then can be
+      // silent for minutes (Terminal-Bench on z26: two answers came 171 s and 210 s after
+      // the last signal, after the 504). If it goes idle without answering, the normal wait applies.
       const activity = this.bot === MUSE ? museActivity(e.message) : undefined;
-      if (p && ['working', 'responding'].includes(activity) && p.sentAt) {
+      const idle = activity === 'online' && !p?.museLast;
+      if (p && p.sentAt && (['working', 'responding'].includes(activity) || idle)) {
         const left = p.sentAt + (this.museMaxWait ?? 540000) - Date.now();
         if (left > 0) {
           clearTimeout(p.timer);
-          p.timer = setTimeout(() => p.reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)), Math.min(this.timeout ?? 120000, left));
+          p.timer = setTimeout(() => p.reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)),
+            idle ? Math.min(this.timeout ?? 120000, left) : left);
         }
       }
       // Z22: Muse's agent is idle again after its reply: that reply is final.

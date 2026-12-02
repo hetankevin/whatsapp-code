@@ -557,18 +557,33 @@ test('Muse: a working agent keeps the request open, and files claimed from its s
   const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:
     Buffer.from(JSON.stringify({version: 1, type: 'event', payload: {event: 'agent.status', payload: {activity_code: code}}})).toString('base64')}}}});
   const w = Object.create(WhatsApp.prototype);
-  Object.assign(w, {bot: '1807055946647697@bot', timeout: 60, museMaxWait: 400, child: {stdin: {write: () => {}}}});
-  let rejected = null;
-  const p = {id: 'o', request: prepare(body()), messageIds: new Set(), repairCount: 0, sentAt: Date.now(), resolve: () => {}, reject: e => { rejected = e; }};
-  p.timer = setTimeout(() => p.reject(new Error('timed out')), w.timeout);
-  w.pending = p;
-  for (let i = 0; i < 5; i++) {
-    await new Promise(resolve => setTimeout(resolve, 40));
-    await w.event({event: 'message', id: 's' + i, target: 'root', edit: 'full', message: status('working')});
-  }
-  assert.equal(rejected, null, 'still open after 200 ms of a working agent (timeout 60 ms)');
-  await new Promise(resolve => setTimeout(resolve, 120));
-  assert.match(rejected?.message ?? '', /timed out/);
+  Object.assign(w, {bot: '1807055946647697@bot', timeout: 60, museMaxWait: 300, child: {stdin: {write: () => {}}}});
+  const open = () => {
+    const p = {id: 'o', request: prepare(body()), messageIds: new Set(), repairCount: 0, sentAt: Date.now(), resolve: () => {},
+      reject: e => { p.rejected = e; }, rejected: null};
+    p.timer = setTimeout(() => p.reject(new Error('timed out')), w.timeout);
+    w.pending = p;
+    return p;
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const signal = (id, code) => w.event({event: 'message', id, target: 'root', edit: 'full', message: status(code)});
+  // Z28: one working signal holds the request until museMaxWait from the send. The agent
+  // reports at the start and about two minutes in, then can be silent for minutes before it answers.
+  let p = open();
+  await wait(20);
+  await signal('s0', 'working');
+  await wait(180);
+  assert.equal(p.rejected, null, 'still open 180 ms after one working signal (timeout 60 ms)');
+  await wait(150);
+  assert.match(p.rejected?.message ?? '', /timed out/, 'times out at museMaxWait from the send');
+  clearTimeout(p.timer);
+  // An agent that goes idle without answering gets the normal wait again.
+  p = open();
+  await signal('s1', 'working');
+  await wait(20);
+  await signal('s2', 'online');
+  await wait(120);
+  assert.match(p.rejected?.message ?? '', /timed out/, 'idle with no answer: the normal timeout');
   clearTimeout(p.timer);
 
   // A final answer claiming a file no tool in the session wrote.
