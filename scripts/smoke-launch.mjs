@@ -3,8 +3,8 @@
 // with no gateway running, `whatsapp-code -p` starts one in the background, shows the pairing QR,
 // waits for the link and answers through the chosen bot; --bot muse on an account without Muse
 // stops with instructions. Uses temporary state, config and project directories only.
-import {spawnSync} from 'node:child_process';
-import {mkdtempSync, mkdirSync, writeFileSync, symlinkSync, cpSync, chmodSync, readdirSync} from 'node:fs';
+import {spawn, spawnSync} from 'node:child_process';
+import {mkdtempSync, mkdirSync, writeFileSync, symlinkSync, cpSync, chmodSync, readdirSync, openSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -54,7 +54,21 @@ try {
   const again = launch(['--bot', 'llama', '-p', 'Say hello.']);
   check(again.status === 0 && !/started the WhatsApp gateway/.test(again.stderr) && again.stdout.includes('hello from the fake bot'),
     'a second run reuses the running gateway (--bot llama)');
-  stop();
+  stop(); spawnSync('sleep', ['2']);  // let the stopped gateway release its ports
+  // A gateway already running that does not serve the bot asked for: refuse, never start a second one.
+  const singleLog = openSync(path.join(dir, 'single.log'), 'a');
+  const single = spawn(process.execPath, [path.join(repo, 'src', 'server.mjs')], {env: {...env, WA_BOT_JID: '867051314767696@bot'}, stdio: ['ignore', singleLog, singleLog]});
+  const healthy = () => spawnSync(process.execPath, ['-e', `const t=require('fs').readFileSync(process.argv[1],'utf8').trim();
+fetch('http://127.0.0.1:8990/health',{headers:{'x-api-key':t}}).then(r=>r.json()).then(j=>process.exit(j.ready?0:1),()=>process.exit(1))`,
+    path.join(dir, 'state', 'gateway-token')]).status === 0;
+  for (let i = 0; i < 60 && !healthy(); i++) spawnSync('sleep', ['0.5']);
+  const conflict = launch(['--bot', 'muse', '-p', 'Say hello.']);
+  const second = spawnSync(process.execPath, [path.join(repo, 'src', 'server.mjs')], {env, encoding: 'utf8', timeout: 20000});
+  if (process.env.SMOKE_DEBUG) console.log('single.log:', readFileSync(path.join(dir, 'single.log'), 'utf8').slice(0, 600), '\nconflict:', conflict.status, conflict.stderr.slice(0, 300), '\nsecond:', second.status, second.signal, (second.stderr || '').slice(0, 200));
+  check(conflict.status === 1 && /does not serve --bot muse/.test(conflict.stderr) && !/started the WhatsApp gateway/.test(conflict.stderr),
+    'a running gateway without Muse: --bot muse refuses instead of starting a second gateway');
+  check(second.status === 1 && /Another whatsapp-code gateway/.test(second.stderr), 'a second gateway on the same state directory refuses to start');
+  single.kill(); stop(); spawnSync('sleep', ['1']);
   const noMuse = launch(['--bot', 'muse', '-p', 'Say hello.'], {FAKE_NO_MUSE: '1'});
   check(noMuse.status === 1 && /open the Muse chat once on your phone/.test(noMuse.stderr), '--bot muse without Muse stops with instructions');
 } finally {

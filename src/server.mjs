@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises';
+import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { homedir } from 'node:os';
@@ -193,10 +194,18 @@ export function defaultBots(port) {
   ];
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: started through a symlinked path (as /var is /private/var on macOS) the gateway still runs.
+if (process.argv[1] && realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
   process.umask(0o077);
   const {WhatsApp,SharedTransport}=await import('./whatsapp.mjs');
   const token=await getToken();
+  // One gateway per state directory: a second would open a second connection on the same
+  // WhatsApp credentials, and WhatsApp would drop one of them.
+  const lock=path.join(stateDir,'gateway.pid');
+  const other=Number(await readFile(lock,'utf8').catch(()=>''));
+  if(other&&other!==process.pid){try{process.kill(other,0);console.error(`Another whatsapp-code gateway (pid ${other}) is already using ${stateDir}. Stop it first.`);process.exit(1);}catch{}}
+  await writeFile(lock,String(process.pid)+'\n',{mode:0o600});
+  process.on('exit',()=>{try{if(readFileSync(lock,'utf8').trim()===String(process.pid))rmSync(lock,{force:true});}catch{}});
   const snapshotContext = process.env.WA_SNAPSHOT_CONTEXT === '1';
   const options={token,snapshotContext,rawPrompts:process.env.WA_EXPERIMENT_RAW==='1',reasoningCue:process.env.WA_REASONING_CUE==='1',reviewAfterPass:process.env.WA_REVIEW_AFTER_PASS==='1',fewShot:process.env.WA_FEWSHOT==='1'};
   // Z30: WA_BOTS (JSON: [{port, bot, caps?, replyLog?}, ...]) serves several bot chats over

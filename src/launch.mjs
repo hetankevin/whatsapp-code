@@ -5,6 +5,7 @@ import { mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateDir, BOTS } from './server.mjs';
+import { installSkin, skinSettings } from './skin.mjs';
 import QRCode from 'qrcode';
 import { compact, coding, parseHarnessArgs } from './prompts.mjs';
 import { loadProjectContext } from './project-context.mjs';
@@ -42,6 +43,17 @@ async function gatewayReady() {
   };
   let state = await probe();
   if (!state.health) {
+    // A gateway already running on another bot port means this bot is not served: never start a
+    // second one, which would open a second connection on the same WhatsApp credentials.
+    const basePort = Number(process.env.WA_PORT ?? 8787);
+    for (const [name, offset] of Object.entries(BOTS)) {
+      if (name === bot) continue;
+      try {
+        await fetch(`http://127.0.0.1:${basePort + offset}/health`, {signal: AbortSignal.timeout(1500)});
+        console.error(`A whatsapp-code gateway is running, but it does not serve --bot ${bot}. Stop it, then run whatsapp-code again to start one that serves all three bots.`);
+        process.exit(1);
+      } catch {}
+    }
     const log = path.join(stateDir, 'gateway.log');
     await mkdir(stateDir, {recursive: true, mode: 0o700});
     const out = openSync(log, 'a', 0o600);
@@ -122,6 +134,9 @@ const args=[...(editFiles.length ? ['--bare'] : ['--disable-slash-commands']),'-
    attribution: {commit: '', pr: '', sessionUrl: false},
    includeGitInstructions: false,
    awaySummaryEnabled: false,
+   // whatsapp-code's look: WhatsApp-green theme, spinner and startup announcement (src/skin.mjs).
+   ...await installSkin(env),
+   ...skinSettings({clippy: 'Meta AI', muse: 'Muse', llama: 'Meta AI Llama'}[bot]),
    // whatsapp-code's status line: which Meta AI bot answers and whether WhatsApp is connected.
    // An explicit --settings statusLine still runs in safe mode, where plugin hooks do not.
    statusLine: {type: 'command', command: 'node ' + JSON.stringify(fileURLToPath(new URL('./statusline.mjs', import.meta.url))), padding: 0},

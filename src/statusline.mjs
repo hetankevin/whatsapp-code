@@ -5,6 +5,7 @@
 // Claude Code runs it after each turn. The gateway address and token come from
 // ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN, which the launcher set; nothing
 // is sent anywhere else.
+import {realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
 const MUSE = '1807055946647697@bot';
@@ -21,10 +22,10 @@ export function describe(health, now = Date.now()) {
     : resting ? `Meta AI Llama ${DIM}(CLIPPY resting until ${new Date(health.standardUntil).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})})${RESET}`
     : 'Meta AI CLIPPY';
   const state = health.ready ? 'connected' : health.status ?? 'not ready';
-  return `${health.ready ? GREEN + '◉' : DIM + '○'}${RESET} ${who} via WhatsApp ${DIM}· ${state}${RESET}`;
+  return `${health.ready ? GREEN + '●' : DIM + '○'}${RESET} ${who} via WhatsApp ${DIM}· ${state}${RESET}`;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const base = (process.env.ANTHROPIC_BASE_URL ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
   let health;
   try {
