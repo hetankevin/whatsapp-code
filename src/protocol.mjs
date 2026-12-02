@@ -2286,7 +2286,14 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       throw repairableError('The JSON in the reply is invalid: a string value contains unescaped double quotes. Write each " inside a string as \\", or send an edit as an EDIT frame, which needs no escaping.' +
         (/"name"\s*:\s*"Write"/.test(trimmed) ? WRITE_HINT : ''));
     }
-    throw repairableError('Meta AI did not return complete protocol JSON or a code frame.' +
+    // Say what to send instead: the generic message was followed by a usable reply only 56% of the time
+    // (364 repairs to December 1), and most of those replies described an edit and showed code.
+    const ways = [];
+    if (request.validators?.size) ways.push('a tool call as {"content":[{"type":"tool_use","name":"<tool>","input":{...}}]}');
+    if (request.validateLineEdit) ways.push('an EDIT frame (EDIT read_id first_line last_line, the new lines, then END)');
+    if (request.validators?.has('Write')) ways.push('a WRITE frame for a whole file (WRITE path, the file in one fenced code block, then END)');
+    throw repairableError('Meta AI did not return complete protocol JSON or a code frame. Nothing ran and no file changed: code shown in a reply is not applied.' +
+      (ways.length ? ' Send only the next step: ' + ways.join(', or ') + '.' : '') +
       (/"name"\s*:\s*"Write"/.test(trimmed) && request.validators?.has('Write') ? WRITE_HINT : ''));
   }
   // The bot may omit the application ID only after WhatsApp has matched the
