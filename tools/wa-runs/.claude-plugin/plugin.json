@@ -1,0 +1,1 @@
+{ "name": "wa-runs", "version": "0.1.0", "description": "Watch the whatsapp-code benchmark runs (Claude Code on WhatsApp Meta AI) live in a pane", "types": "./types/index.d.ts" }

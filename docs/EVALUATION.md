@@ -4,6 +4,30 @@ This report measures whether consumer WhatsApp Meta AI, reached through this gat
 
 Raw chats, prompts, transcripts, candidate diffs, fixture copies, reply diagnostics, credentials, and pairing material stay local and are not published. This page reports outcomes only.
 
+## Summary of results
+
+The table below summarises the November 13-December 1 evaluation: BugsJS (a published benchmark of real JavaScript bugs) and tasks built for this evaluation, mostly on Meta AI's CLIPPY backend, with the gateway revision each row ran on (Z2-Z13). Later gateway revisions were built for the public benchmarks and have not re-run these rows. All results come from live Claude Code sessions with Meta AI as the only model. Claude Code runs every tool natively. An independent scorer applies the session's diff to a fresh checkout. A pass requires all of the following: the target tests pass, the whole suite has no new failure, no test file is edited, and Claude Code ran the test after its last edit. "Sealed" means the cases were chosen by a fixed rule and never seen while the gateway was built; those numbers are first contact. Every attempt is listed in [ATTEMPTS.md](ATTEMPTS.md). The public benchmarks (SWE-bench Verified, Terminal-Bench 2.1) are reported in their own section below.
+
+| Benchmark | What it tests | Result | Revision |
+|---|---|---|---|
+| **BugsJS, sealed bugs** | Real bug fixes in the Express, ESLint and hessian.js repositories (some across two files), judged on the target tests and the whole suite | **10/10** ESLint; **9/9** across three projects; 8/10 ESLint and hessian.js; 5/7 Express | Z5; Z5; Z2; S |
+| **Upstream ESLint feature commits, sealed** | Implementing six real feature commits (2-5 files each) in the full repository, whole suite kept green | **9/9** (first contact 4/6; Z12 fixed both failures) | Z12 |
+| Upstream ESLint feature commits, first set | Four harder commits (3-5 files each), two attempts each | 5/8 | Z5 and Z7 |
+| **Multi-module tasks** | A JavaScript feature across four modules, a refactor into a shared module, Python fixes across modules, a Python feature across three modules; held-out judges | **8/8**; 4/4 again on later revisions | Z5; Z7, Z12 |
+| **Long horizon** | Eight tasks handed over one per turn in one native session (a `--resume` each turn), held-out judge per task; earlier runs compacted natively once and finished | **2/2** (all eight judges each time); 2/2 on Z4 | Z12 |
+| Six modules in one session, or one module per turn | One long task with a `--resume` follow-up, or six hand-offs | 2/2; 2/2 | Z12 |
+| Neighbouring-test traps | A patch that passes the filtered target command but must not break nearby tests (router, flags, Express 23, ESLint 10, Express 17, two feature commits) | Z12 6/8 so far; candidate Z13 12/12 (comparison in progress) | Z12, Z13 |
+| BugsJS dev cases | The regression set used while building the gateway | 7/7 | Z12 |
+| Small realistic bug fixes | Six tasks, four rounds, matched against Meta AI's standard backend with the same gateway | **24/24** (standard backend 13/24) | CLIPPY vs LLAMA_PROD |
+| Same gateway on the standard backend | BugsJS before the gateway reached CLIPPY | 1/138 dev; 0/21 held out | G-O |
+| Meta AI's think-hard mode | A-B-B-A on Express 23, ESLint 12, ESLint 17 | 2/6 against 5/6 without it; left off | Z5 |
+| Muse bot, first trial | Four dev cases; unsealed | 4/4 after two fixes (2/4 before) | branch `muse` |
+| Plain Q&A; concurrency and cancellation | General and repository questions; three sessions at once, Ctrl-C while queued and mid-reply | 6/6; 17/17 | Z5 |
+
+These are not SWE-bench or Terminal-Bench numbers. BugsJS is a published benchmark of real JavaScript bugs; the other tasks were built for this evaluation and are described in the report.
+
+The tasks are described below. SWE-bench Verified and Terminal-Bench 2.1 results are in [their own section](#public-benchmarks-swe-bench-verified-and-terminal-bench-21-december-1-in-progress).
+
 ## Setup
 
 | Item | Value |
