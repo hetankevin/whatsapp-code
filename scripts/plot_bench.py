@@ -112,11 +112,28 @@ def refresh():
             'claude_version', 'backends', 'started_at', 'finished_at')
     rows = [json.loads(line) for line in (EV / 'bench/jobs/results.jsonl').read_text().splitlines() if line.strip()]
     for r in rows:
+        # Infrastructure, not the model, ended the attempt: the WhatsApp request timed out (the 504s
+        # before z28), the transport's deadline passed, Meta could not generate a reply, or the
+        # connection to the gateway dropped. The attempt is void and the task is run again. A model
+        # that sent no valid call after the repair, or work the gateway cannot carry (an image), is
+        # a failure.
+        final = ''
+        for path in (EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt'):
+            for line in path.read_text(errors='replace').splitlines():
+                if '"type":"result"' in line:
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    if o.get('type') == 'result':
+                        final = str(o.get('result') or '')
+        r['gateway_error'] = bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
+                                           r'WhatsApp Meta AI could not generate a response)|Connection dropped)', final))
         # Failed before Claude Code first called the model: harbor's agent-setup
         # timeout, or the apt install of the old setup exiting non-zero.
         r['setup_failed'] = r.get('exception') == 'AgentSetupTimeoutError' or (
             r.get('exception') == 'NonZeroAgentExitCodeError' and 'apt-get' in (r.get('exception_message') or ''))
-    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed',) if k in r}) + '\n'
+    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error') if k in r}) + '\n'
                                      for r in rows))
     out = []
     for arm in ARMS:
@@ -132,9 +149,20 @@ def refresh():
 
 
 
+# Attempts that say nothing about the model: they stay in the results file but are not scored.
+CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into the chat mid-task (HANDOFF, December 1)
+
+
+def void(r):
+    if r.get('setup_failed') or r.get('gateway_error') or r['job'] in CONTAMINATED:
+        return True   # never reached the model, the gateway ended it, or another session interfered
+    # A CLIPPY attempt that fell back to the standard backend (any LLAMA_PROD reply) is not a CLIPPY
+    # result. Replies with no metadata ("unknown") do not count against it.
+    return r['arm'] == 'clippy' and 'LLAMA_PROD' in (r.get('backends') or {})
+
+
 def ours(bench):
-    """Per arm: (solved, attempted). A pre-registered rerun (job label) replaces the original attempt;
-    a task whose agent setup failed never reached the model and is not an attempt."""
+    """Per arm: (solved, attempted), each task scored on its first valid attempt (see void())."""
     result = {}
     if bench == 'bugsjs':
         rows = [json.loads(l) for l in BUGSJS_RESULTS.read_text().splitlines()] if BUGSJS_RESULTS.exists() else []
@@ -145,8 +173,10 @@ def ours(bench):
             result[r['arm']] = (solved + bool(r['patch_correct']), total + 1)
         return result
     rows = [json.loads(l) for l in BENCH_RESULTS.read_text().splitlines()] if BENCH_RESULTS.exists() else []
-    final = {}
-    for r in rows:
+    # The bots remember earlier tasks in their chat (HANDOFF, December 2), so a rerun is not a clean
+    # first attempt. Each task counts its first valid attempt; later attempts never replace it.
+    first = {}
+    for r in sorted(rows, key=lambda r: r.get('started_at') or ''):
         if r['bench'] != bench:
             continue
         if r['arm'] == 'muse' and (r.get('started_at') or '') >= MUSE_CHANGE:
@@ -154,17 +184,10 @@ def ours(bench):
         # The reasoning-capability experiment (label nocaps) is an arm of its own, not a rerun.
         if r['job'].endswith('-nocaps'):
             r = {**r, 'arm': 'muse-agent-nocaps'}
-        key = (r['arm'], r['task'])
-        rerun = not r['job'].endswith(f"-{bench}-{r['task']}")
-        if key not in final or rerun:
-            final[key] = r
-    for (arm, _), r in final.items():
-        if r.get('setup_failed'):
+        if void(r):
             continue
-        # A CLIPPY attempt that fell back to the standard backend (any LLAMA_PROD reply) stays in
-        # the results file but is not a CLIPPY result. Replies with no metadata ("unknown") do not count against it.
-        if arm == 'clippy' and 'LLAMA_PROD' in (r.get('backends') or {}):
-            continue
+        first.setdefault((r['arm'], r['task']), r)
+    for (arm, _), r in first.items():
         solved, total = result.get(arm, (0, 0))
         result[arm] = (solved + (r.get('reward') == 1.0), total + 1)
     return result
