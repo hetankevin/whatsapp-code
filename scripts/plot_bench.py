@@ -50,8 +50,14 @@ THEMES = {
 }
 # Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
 SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
+         'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
          'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
-ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
+ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
+        'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
+# Kevin subscribed to Muse on December 2 after its free weekly limit ran out (about 20:40Z); MUSE answered again
+# from 21:08Z and names itself "Muse Wonder" (a self-report: its replies carry no model metadata). Runs from
+# then on are their own arms.
+PAID_START = '2026-12-02T21:08:00Z'
 # Meta turned Muse into an agent at about 12:11-12:15 EST on December 1 (HANDOFF): its
 # runs after that are a different backend and are reported as their own arm.
 MUSE_CHANGE = '2026-12-01T17:10:56'  # after MUSE's last ordinary session (build-pmars ended 17:10:55Z); regex-log, started 17:10:58Z, got the first sandbox answer
@@ -190,7 +196,8 @@ def ours(bench):
             # Two arms (Kevin, December 2: "do one with reasoning on and one with reasoning off! report both
             # in the figures"), by what the gateway declared for the run: caps "none" is reasoning off; the
             # default capabilities (recorded as null, or not recorded before z28) include the reasoning one.
-            r = {**r, 'arm': 'muse-agent-off' if r.get('caps') == 'none' else 'muse-agent-on'}
+            plan = 'paid' if (r.get('started_at') or '') >= PAID_START else 'agent'
+            r = {**r, 'arm': f"muse-{plan}-{'off' if r.get('caps') == 'none' else 'on'}"}
         if void(r):
             continue
         first.setdefault((r['arm'], r['task']), r)
