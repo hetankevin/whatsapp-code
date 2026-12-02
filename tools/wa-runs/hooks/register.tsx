@@ -123,6 +123,20 @@ async function refresh($: any) {
   }
 }
 
+// A run's transcript as display rows: reply text, tool calls (⏺) and their results (⎿).
+function rowsFor(run: Run) {
+  const rows: { text: string; kind: string }[] = []
+  for (const ev of run.events) {
+    if (ev.kind === 'result') rows.push({ kind: 'result', text: '  ⎿  ' + clip(ev.text, 294) })
+    else if (ev.kind === 'call') rows.push({ kind: 'call', text: '⏺ ' + clip(ev.text, 298) })
+    else for (const [i, line] of ev.text.split('\n').filter(l => l.trim()).slice(0, 4).entries()) rows.push({ kind: 'text', text: (i ? '  ' : '⏺ ') + clip(line, 298) })
+  }
+  return rows
+}
+
+// Full-window mode (WA_RUNS_FULL=1, scripts/watch-runs.sh): the band itself shows every live run's transcript.
+let full = false
+
 async function watch($: any, job: string) {
   await update($, selected, () => job)
   await $.ui.open({ id: PANE, title: 'WhatsApp Meta AI · live run' })
@@ -130,6 +144,7 @@ async function watch($: any, job: string) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    full = (await $.env.get('WA_RUNS_FULL')) === '1'
     await $.command.register({ name: 'wa-runs', description: 'Watch the live whatsapp-code benchmark runs' })
     await refresh($)
     $.clock.every(4000, () => refresh($))
@@ -153,6 +168,22 @@ export const register: Register = on => {
     const last = await read($, lastResult)
     const width = Math.max(40, (e.viewport?.columns ?? 80) - 14)
     if (live.length === 0) return <Text dimColor>{clip(`WA bench: nothing running${last ? ' · last ' + last : ''}`, width)}</Text>
+    if (full) {
+      const room = Math.max(3, Math.floor(((e.viewport?.rows ?? 30) - 8) / live.length) - 2)
+      return (
+        <Box flexDirection="column">
+          {live.map(run => (
+            <Box flexDirection="column" marginBottom={1}>
+              <Box flexDirection="row">
+                <Text bold color={GREEN}>{`● ${ARMS[run.arm] ?? run.arm} · ${run.bench === 'tb' ? 'Terminal-Bench' : 'SWE-bench'} · ${run.task}`}</Text>
+                <Text dimColor>{`  ${run.calls} tool calls · ${clock(run.seconds)} watched`}</Text>
+              </Box>
+              {rowsFor(run).slice(-room).map(row => <Text wrap="truncate-end" dimColor={row.kind === 'result'} color={row.kind === 'call' ? GREEN : undefined}>{row.text}</Text>)}
+            </Box>
+          ))}
+        </Box>
+      )
+    }
     return (
       <Box flexDirection="column">
         {live.map(run => (
@@ -172,15 +203,9 @@ export const register: Register = on => {
     const live = await read($, runs)
     const want = await read($, selected)
     const run = live.find(r => r.job === want) ?? live[0]
-    const width = 300  // each row truncates itself at the pane's width (wrap="truncate-end")
     const room = Math.max(4, (e.viewport?.rows ?? 30) - 6)
     if (!run) return <Text dimColor>No benchmark task is running right now.</Text>
-    const rows: { text: string; kind: string }[] = []
-    for (const ev of run.events) {
-      if (ev.kind === 'result') rows.push({ kind: 'result', text: '  ⎿  ' + clip(ev.text, width - 6) })
-      else if (ev.kind === 'call') rows.push({ kind: 'call', text: '⏺ ' + clip(ev.text, width - 2) })
-      else for (const [i, line] of ev.text.split('\n').filter(l => l.trim()).slice(0, 4).entries()) rows.push({ kind: 'text', text: (i ? '  ' : '⏺ ') + clip(line, width - 2) })
-    }
+    const rows = rowsFor(run)  // each row truncates itself at the pane's width (wrap="truncate-end")
     return (
       <Box flexDirection="column">
         <Box flexDirection="row">
