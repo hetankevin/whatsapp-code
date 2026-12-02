@@ -553,6 +553,18 @@ test('Muse as an agent: its reply is final when the agent reports it is online a
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(second?.content[0].input.file_path, 'src/y.js');
 });
+test('LLAMA and CLIPPY: the reply format is repeated after the request; titles and Muse are unchanged', () => {
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '867051314767696@bot', fallback: false, child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const send = request => { const p = {request, messageIds: new Set()}; w.sendPrompt(p, 'PROMPT'); clearTimeout(p.timer); return writes.at(-1).prompt; };
+  const sent = send(prepare(body()));
+  assert.match(sent, /^PROMPT\n\nREPLY NOW to the CURRENT REQUEST above\./);
+  assert.match(sent, /one tool call/);
+  const title = prepare({model: 'meta-ai-whatsapp', max_tokens: 64, messages: [{role: 'user', content: 'Write a five-word title for this session.'}]});
+  assert.equal(send(title), 'PROMPT', 'no tools: unchanged');
+  w.bot = '1807055946647697@bot';
+  assert.doesNotMatch(send(prepare(body())), /REPLY NOW/, 'Muse keeps its own frame');
+});
 test('Muse: a working agent keeps the request open, and files claimed from its sandbox are asked for', async () => {
   const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:
     Buffer.from(JSON.stringify({version: 1, type: 'event', payload: {event: 'agent.status', payload: {activity_code: code}}})).toString('base64')}}}});

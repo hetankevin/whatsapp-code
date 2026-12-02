@@ -200,7 +200,7 @@ test('stale IDs get one fresh prompt and ID-free calls still require a matched W
   await event('stale', 'original', old);
   assert.equal(f.resolved, undefined);
   assert.equal(f.writes.length, 1);
-  assert.ok(f.writes[0].prompt.endsWith(f.request.prompt));
+  assert.ok(f.writes[0].prompt.includes(f.request.prompt + '\n\nREPLY NOW'), 'the request, then the Z29 reminder');
   assert.doesNotMatch(f.writes[0].prompt, /STALE PAYLOAD/);
   await event('late', 'original', fresh);
   assert.equal(f.resolved, undefined);
@@ -761,7 +761,7 @@ test('a configured test verifies discovered edits without fixed files', async ()
   assert.equal(f.writes.length, 1);
   const [repair] = f.writes;
   assert.match(repair.prompt, /current Read snapshot.*editable_reads/);
-  assert.ok(repair.prompt.endsWith(revised.prompt));
+  assert.ok(repair.prompt.includes(revised.prompt + '\n\nREPLY NOW'), 'the request, then the Z29 reminder');
   assert.ok(!repair.prompt.includes(request.editableReads[0].read_id));
   await reply('current-read', repair.id, currentEdit(revised.editableReads[0], replacement));
   assert.equal(f.resolved.content[0].input.new_string, replacement);

@@ -24,6 +24,17 @@ const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply insid
 // the previous task's files). A full view sent after another session says so.
 const NEW_TASK = 'NEW TASK. Earlier messages in this chat belong to other tasks, which are finished. Their files, issues and tool results do not apply here. Work only on the task below.\n\n';
 
+// Z29: LLAMA_PROD answers the last thing it reads, and the reply format comes
+// before ~20k characters of payload that end with the user's message. On
+// SWE-bench (December 1), 21 of 41 LLAMA sessions ended on their first request:
+// prose about the issue or code for the user to apply, twice, and two of them
+// answered the previous task's issue. Repeat the format after the request.
+const REPLY_NOW = '\n\nREPLY NOW to the CURRENT REQUEST above. Earlier tasks in this chat are finished; work only on this one. ' +
+  'If it concerns this project and is not verified done, your whole reply is one tool call in the JSON format given above ' +
+  '(or an EDIT frame, when the instructions offer one), with nothing before or after it. ' +
+  'Do not show code for someone else to apply: request the tool that reads, edits or runs it. ' +
+  'Reply in plain text only to report a verified result, explain a blocker, or answer a question that needs no project file.';
+
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
   if (!message || typeof message !== 'object' || depth > 4) return null;
@@ -363,7 +374,8 @@ export class WhatsApp {
     }
     // Muse's text outside code is rewritten into WhatsApp formatting (* and _
     // change), which corrupts code and JSON; inside a fence it arrives intact.
-    const sent = this.bot === MUSE && p.request.validators?.size ? MUSE_FRAME + prompt + MUSE_FORMAT : prompt;
+    const sent = this.bot === MUSE ? (p.request.validators?.size ? MUSE_FRAME + prompt + MUSE_FORMAT : prompt) :
+      p.request.validators?.size && !p.request.textOnly && p.request.choice?.type !== 'none' ? prompt + REPLY_NOW : prompt;
     // null: the default bot chat, untagged (delta mode's task conversation).
     const session = p.session === undefined ? p.request.sessionKey : p.session;
     const message = {id, prompt: sent, ...(session ? {session} : {}), ...(standard ? {caps: 'none'} : {})};
