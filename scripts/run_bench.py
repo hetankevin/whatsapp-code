@@ -51,8 +51,26 @@ AGENT_ENV = {
 }
 
 
-def gateway_health(token):
-    request = urllib.request.Request('http://127.0.0.1:8787/health', headers={'x-api-key': token})
+LOCKS = BENCH / 'locks'
+
+
+def docker_turn():
+    """Hold a busy marker while a task runs. Parallel queues share one Docker VM, and
+    prune-bench.sh (between blocks) raises its pruning marker first, then waits for the busy
+    markers to clear. Each side writes its marker before reading the other's, so a prune never
+    overlaps a task that is starting."""
+    LOCKS.mkdir(parents=True, exist_ok=True)
+    busy = LOCKS / f'busy-{os.getpid()}'
+    while True:
+        busy.touch()
+        if not (LOCKS / 'pruning.d').exists():
+            return busy
+        busy.unlink(missing_ok=True)
+        time.sleep(20)
+
+
+def gateway_health(token, port):
+    request = urllib.request.Request(f'http://127.0.0.1:{port}/health', headers={'x-api-key': token})
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
 
@@ -72,7 +90,7 @@ def harbor_command(args, task, job_name):
     command = [str(HARBOR), 'run', '-p', str(TASK_DIRS[args.bench] / task), '--env', 'docker',
                # Claude Code with the launcher's flags (scripts/harbor_whatsapp_agent.py).
                '-a', 'harbor_whatsapp_agent:WhatsAppClaudeCode', '-m', 'anthropic/meta-ai-whatsapp',
-               '--base-url', 'http://host.docker.internal:8787',
+               '--base-url', f'http://host.docker.internal:{args.port}',
                '--ak', f'version={CLAUDE_VERSION}', '--ak', 'permission_mode=dontAsk',
                '--ak', 'allowed_tools=Glob,Grep,Read,Edit,Write,Bash', '--ak', 'disable_web_search=true',
                '-o', str(args.jobs), '--job-name', job_name, '-n', '1', '-y', '--delete',
@@ -109,6 +127,8 @@ def main():
     parser.add_argument('--tasks', nargs='*', help='explicit tasks (must be in the selection)')
     parser.add_argument('--label', default='', help='suffix for job names, e.g. a rerun tag')
     parser.add_argument('--jobs', type=Path, default=BENCH / 'jobs')
+    parser.add_argument('--port', type=int, default=8787,
+                        help='gateway port (multi-bot gateway: LLAMA 8787, MUSE 8788, CLIPPY 8789)')
     parser.add_argument('--reply-log', type=Path, required=True,
                         help='the gateway reply log (WA_REPLY_LOG), to record which backend answered')
     args = parser.parse_args()
@@ -138,9 +158,12 @@ def main():
             print('done already', job_name, flush=True)
             continue
         quota_wait = wait_for_quota() if args.arm == 'clippy' else 0
-        health = gateway_health(token)
+        health = gateway_health(token, args.port)
         if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
             sys.exit(f'gateway is not ready for {args.arm}: {health}')
+        # LLAMA is the Meta AI bot with no capabilities declared; CLIPPY needs the default ones.
+        if 'caps' in health and (health['caps'] == 'none') != (args.arm == 'llama'):
+            sys.exit(f'gateway capabilities do not match {args.arm}: {health}')
         # The gateway runs the copy in runtime/src (reload-gateway.sh copies it there);
         # hash it the way reload-gateway.sh prints it on its "ready" line.
         gateway_src = subprocess.run('shasum src/*.mjs | shasum', shell=True, cwd=EV / 'runtime',
@@ -148,12 +171,17 @@ def main():
         offset = reply_log_offset()
         begin = time.time()
         print('running', job_name, 'quota wait', quota_wait, flush=True)
-        subprocess.run(harbor_command(args, task, job_name), env=env, cwd=BENCH,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        busy = docker_turn()
+        begin = time.time()  # after any wait for a prune between blocks
+        try:
+            subprocess.run(harbor_command(args, task, job_name), env=env, cwd=BENCH,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        finally:
+            busy.unlink(missing_ok=True)
         outcome = read_result(job_dir) or {'reward': None, 'exception': 'NoResult'}
         record = {'arm': args.arm, 'bench': args.bench, 'task': task, 'job': job_name,
                   'seconds': round(time.time() - begin, 1), 'gateway_src': gateway_src,
-                  'runner_revision': runner_revision,
+                  'runner_revision': runner_revision, 'gateway_port': args.port,
                   'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'),
                   'backends': backends_since(offset), **outcome}
         with open(args.jobs / 'results.jsonl', 'a') as out:
