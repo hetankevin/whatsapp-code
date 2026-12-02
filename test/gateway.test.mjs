@@ -915,3 +915,22 @@ test('Z32: a compaction request whose transcript holds a large written file is t
  // An ordinary request is not trimmed this way.
  assert.throws(() => prepare({...body(), tools:[{name:'Bash',description:'Bash',input_schema:{type:'object'}}], tool_choice:{type:'auto'}}, 30000), /Context is \d+ characters/);
 });
+test('Z35: a usage-limit notice fails the pending request at once with a 429 that quotes it', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  for (const bot of ['1807055946647697@bot', '867051314767696@bot']) {
+    const w = Object.create(WhatsApp.prototype);
+    Object.assign(w, {bot, child: {stdin: {write: () => {}}}});
+    let rejected = null;
+    w.pending = {id: 'outbound', request: prepare(body()), messageIds: new Set(), repairCount: 0, resolve: () => {}, reject: e => {rejected = e}};
+    await w.event({event: 'message', id: 'n', target: 'root', edit: 'full',
+      message: unified("You've reached your weekly usage limit. To learn more, visit https://muse.ai/subscriptions")});
+    assert.equal(rejected?.status, 429);
+    assert.match(rejected.message, /says: You've reached your weekly usage limit/);
+  }
+  // Any other unmatched notice is still only logged.
+  const w = Object.create(WhatsApp.prototype); let rejected = null;
+  Object.assign(w, {bot: '867051314767696@bot', child: {stdin: {write: () => {}}}});
+  w.pending = {id: 'o', request: prepare(body()), messageIds: new Set(), repairCount: 0, resolve: () => {}, reject: e => {rejected = e}};
+  await w.event({event: 'message', id: 'n2', target: 'root', edit: 'full', message: {conversation: 'Your limit on images resets tomorrow.'}});
+  assert.equal(rejected, null);
+});

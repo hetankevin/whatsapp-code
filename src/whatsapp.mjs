@@ -300,6 +300,15 @@ export class WhatsApp {
         clearTimeout(p.settle);
         return this.repairOrReject(p);
       }
+      // Z35: a usage-limit notice arrives on its own, not as a reply to the prompt ("You've
+      // reached your weekly usage limit. To learn more, visit https://muse.ai/subscriptions",
+      // MUSE, December 2), so the request waited for the 504. Fail it now with the notice.
+      const notice = extractText(e.message, true) ?? '';
+      if (p && /\breached your (?:\w+ )?(?:usage |message )?limit\b/i.test(notice)) {
+        this.logUnmatched(e);
+        clearTimeout(p.settle);
+        return p.reject(new GatewayError(`${this.bot === MUSE ? 'Muse' : 'Meta AI'} says: ${notice.trim().slice(0, 300)}`, 429));
+      }
       return this.logUnmatched(e);
     }
     p.messageIds.add(e.id);
