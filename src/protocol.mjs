@@ -357,13 +357,15 @@ const lineEditInputSchema = {
 };
 
 // A short reply that only announces the next step ("Fixing X by Y.").
-const announcedStep = /^(?:(?:Now,? |Next,? )?(?:let me (?!know\b)|I'll now |I will now |now I'll )|(?:Fixing|Applying|Editing|Updating|Patching|Implementing|Modifying|Changing|Adding|Removing|Rewriting|Running|Reading|Inspecting|Searching|Testing)\b)/i;
+// Z34: also "I'll start by ...", "I'm going to ..." (MUSE's whole first reply on make-mips-interpreter,
+// December 2: "I'll start by exploring the provided files to understand what I'm working with.").
+const announcedStep = /^(?:(?:Now,? |Next,? |First,? )?(?:let me (?!know\b)|I['’]ll (?:now|start|begin|first)\b|I will (?:now|start|begin|first)\b|I['’]m going to |I am going to |now I['’]ll )|(?:Fixing|Applying|Editing|Updating|Patching|Implementing|Modifying|Changing|Adding|Removing|Rewriting|Running|Reading|Inspecting|Searching|Testing)\b)/i;
 // Muse narrates a finding and then the step ("Found it — X. Adding Y."), so
 // the step can be the last sentence rather than the first.
 const lastSentence = text => text.split(/(?<=[.!?])\s+(?=[A-Z\x60])/).at(-1) ?? '';
 // Before any tool use, only an explicit look-first step counts: a plain answer
 // to a question ("Reading it as written, ...") must stay final.
-const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening)\b/i;
+const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening|exploring|examining|reviewing|listing|investigating)\b/i;
 // Z27: a reply of any length that plans work still to do ("Let's investigate the issue",
 // "we need to modify the ars function", "To proceed, we would need to generate the gates",
 // "Here's an updated version of the file:"). Past-tense reports ("To fix this, I edited ..."),

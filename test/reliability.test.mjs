@@ -1235,6 +1235,13 @@ test('a reply that only announces the next step is asked once for the tool', () 
   const locate = 'Fixing `Router.use()` to flatten nested middleware arrays — first locating the router code.';
   assert.throws(() => parseReply(locate, start, {matchedTurn: true}), /announces a next step/);
   assert.equal(parseReply('Fixing it needs the decoder too, so I changed nothing.', start, {matchedTurn: true}).content[0].type, 'text');
+  // Z34: MUSE's whole first reply on make-mips-interpreter (December 2), and its siblings.
+  for (const said of ["I'll start by exploring the provided files to understand what I'm working with.",
+    "I’m going to start by listing the files in /app.", 'First, let me start by reading the encoder.']) {
+    assert.throws(() => parseReply(said, start, {matchedTurn: true}), /announces a next step/, said);
+  }
+  // A plain answer that opens the same way but looks at nothing stays final before any tool use.
+  assert.equal(parseReply("I'll start with the short answer: writeArray encodes a typed list.", start, {matchedTurn: true}).content[0].type, 'text');
   const long = ('Updating notes: ' + 'the encoder writes each element in turn. '.repeat(10)).trim();
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
 });
