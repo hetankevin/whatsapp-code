@@ -152,7 +152,7 @@ def refresh():
 
 # Before z32 the gateway refused request bodies over 1 MB with a 413, which Claude Code reads as "media too
 # large": compaction failed and the session ended "Prompt is too long". Those runs are void; later ones count.
-Z32_LIVE = '2026-12-02T09:30:00Z'
+Z32_LIVE = '2026-12-02T08:13:36Z'  # deploy-z32.sh resumed the queues at 03:13:36 EST
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
 CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into the chat mid-task (HANDOFF, December 1)
