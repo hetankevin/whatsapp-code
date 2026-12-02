@@ -155,6 +155,10 @@ def ours(bench):
     for (arm, _), r in final.items():
         if r.get('setup_failed'):
             continue
+        # A CLIPPY attempt counts only if CLIPPY answered every reply; one that fell back to
+        # the standard backend stays in the results file but is not a CLIPPY result.
+        if arm == 'clippy' and set(r.get('backends') or {}) - {'CLIPPY'}:
+            continue
         solved, total = result.get(arm, (0, 0))
         result[arm] = (solved + (r.get('reward') == 1.0), total + 1)
     return result

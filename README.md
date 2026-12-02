@@ -23,7 +23,29 @@ The transport uses [whatsmeow](https://github.com/tulir/whatsmeow), an **unoffic
 
 All results come from live Claude Code sessions with Meta AI as the only model. Claude Code runs every tool natively. An independent scorer applies the session's diff to a fresh checkout. A pass requires all of the following: the target tests pass, the whole suite has no new failure, no test file is edited, and Claude Code ran the test after its last edit. "Sealed" means the cases were chosen by a fixed rule and never seen while the gateway was built; those numbers are first contact. Every attempt is listed in [docs/ATTEMPTS.md](docs/ATTEMPTS.md); methods and failure analysis are in [docs/EVALUATION.md](docs/EVALUATION.md).
 
-Charts against published results for other agents and models will follow the SWE-bench Verified, Terminal-Bench 2.1 and full BugsJS runs that are in progress.
+### SWE-bench Verified and Terminal-Bench 2.1 (in progress)
+
+Native Claude Code 2.1.328 runs inside each benchmark's own task container through harbor, with Meta AI in WhatsApp as its only model. The other bars are published results with their own harnesses on the full benchmarks; sources are in [docs/PUBLISHED.md](docs/PUBLISHED.md). These numbers are interim. Blocks are still running, and the plan pre-registers reruns on newer gateway revisions: a rerun replaces the earlier attempt on the same tasks, and every attempt is kept in `evals/bench-results.jsonl`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/bench-tb-dark.svg">
+  <img alt="Terminal-Bench 2.1 scores: published agents and models, Meta AI's Muse agent and Meta AI Llama through this gateway" src="docs/img/bench-tb-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/bench-swe-dark.svg">
+  <img alt="SWE-bench Verified scores: published agents and models, Meta AI's Muse and Meta AI Llama through this gateway" src="docs/img/bench-swe-light.svg">
+</picture>
+
+- **Subsets.** SWE-bench Verified uses a fixed 50-task selection; tasks whose agent setup failed before the model was called are not counted. Terminal-Bench 2.1 has run 30 of its 76 tasks after 13 security tasks were excluded. Each task keeps its own time limit.
+- **Arms.**
+  - *Meta AI Llama* is Meta AI's standard backend (LLAMA_PROD).
+  - *Muse* is Meta AI's Muse bot. Meta turned Muse into an agent on December 1, so results before and after the change are separate arms.
+  - Meta AI's CLIPPY backend has not run on these benchmarks yet.
+- **Where it stands.**
+  - Muse before the change solved 40 of 49 SWE-bench Verified tasks (82%), level with Meta's published 82.0% for Muse Spark 1.1.
+  - On Terminal-Bench, 11 of the Muse agent's 15 failures ended on gateway errors that later revisions fix; those blocks are being rerun.
+  - Meta AI Llama has solved none of its SWE-bench tasks. About half of its sessions end on the first reply, with prose about the issue instead of a tool call. Details are in [docs/EVALUATION.md](docs/EVALUATION.md#public-benchmarks-swe-bench-verified-and-terminal-bench-21-december-1-in-progress).
 
 | Benchmark | What it tests | Result | Revision |
 |---|---|---|---|
