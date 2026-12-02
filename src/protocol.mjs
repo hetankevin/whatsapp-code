@@ -1233,13 +1233,22 @@ export function extendChain(previous, message) {
   return createHash('sha256').update((previous ?? '') + '\x03' + messageDigest(message)).digest('hex');
 }
 
+// After a native compaction Claude Code points the model at the session's .jsonl transcript. No
+// model has opened it through WhatsApp (0 of 11,473 accepted replies, December 1), and reading it
+// would flood the context, so the sentence stays out of the WhatsApp view.
+const TRANSCRIPT_NOTE = /\n*If you need specific details from before compaction \(like exact code snippets, error messages, or content you generated\), read the full transcript at: \S+\n?/g;
+const withoutNote = text => text.replace(TRANSCRIPT_NOTE, '\n');
+
 function withoutStockAttribution(messages) {
   return messages.flatMap(message => {
-    if (message.role !== 'user' || !Array.isArray(message.content)) return [message];
+    if (message.role !== 'user') return [message];
+    if (typeof message.content === 'string') return [TRANSCRIPT_NOTE.test(message.content) ? {...message, content: withoutNote(message.content)} : message];
+    if (!Array.isArray(message.content)) return [message];
     const content = message.content.filter(block =>
       block.type !== 'text' || typeof block.text !== 'string' || block.text.trim() !== stockAttribution
-    );
-    if (content.length === message.content.length) return [message];
+    ).map(block => block.type === 'text' && typeof block.text === 'string' && block.text.includes('read the full transcript at:')
+      ? {...block, text: withoutNote(block.text)} : block);
+    if (content.length === message.content.length && content.every((block, i) => block === message.content[i])) return [message];
     return content.length ? [{...message, content}] : [];
   });
 }
@@ -2321,6 +2330,13 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       typeof block.name === 'string' && request.validators?.has(block.name) &&
       block.input && typeof block.input === 'object' && !Array.isArray(block.input) ? {type: 'tool_use', ...block} : block);
   }
+  // WhatsApp writes markdown bold (__x__) as *x* outside code blocks, so Python's dunder names can
+  // arrive as *init*, *main*, *file* (December 1: CLIPPY re-read /testbed/django/db/models/fields/
+  // *init*.py until it gave up). Restore them in tool inputs (see restoreDunders).
+  if (Array.isArray(obj?.content)) {
+    obj.content = obj.content.map(block => block?.type === 'tool_use' && block.input && typeof block.input === 'object' && !Array.isArray(block.input)
+      ? {...block, input: restoreDunders(block.name, block.input)} : block);
+  }
   // Meta AI sometimes requests an edit in the transcript's own display form,
   // changed_lines {before, after}. That is a search and replace: map it to
   // native Edit old_string and new_string.
@@ -2581,6 +2597,21 @@ export function mayBeRewritten(message) {
 }
 
 // Read only known text fields. Never interpret arbitrary protobuf metadata as model output.
+// Python's dunder names, as WhatsApp's bold formatting leaves them (*init* for __init__).
+const DUNDER = 'init|main|name|file|class|dict|all|version|repr|str|eq|ne|lt|le|gt|ge|hash|call|len|getitem|setitem|delitem|iter|next|enter|exit|new|del|doc|module|path|spec|loader|package|builtins|slots|annotations|future|pycache|getattr|setattr|getattribute|delattr|contains|add|sub|mul|truediv|floordiv|mod|pow|neg|bool|int|float|format|post_init|init_subclass|wrapped|qualname|mro|bases|subclasses|get|set|delete|aenter|aexit|await|aiter|anext|sizeof|reduce|copy|deepcopy|fspath|index|missing|set_name|class_getitem|traceback|cause|context|globals|closure|defaults|qualname|cached|origin|debug';
+const ANY_DUNDER = new RegExp(String.raw`(?<![\w*])\*(${DUNDER})\*(?![\w*])`, 'g');
+// In a shell command a *word* can be a real glob (find -name "*init*"), so only contexts where
+// Python's name is meant: a .py file, a call or definition, an attribute, or __name__ == "__main__".
+const SHELL_DUNDER = new RegExp(String.raw`(?<![\w*])\*(${DUNDER})\*(?=\.py\b|\()|(?<=\.)\*(${DUNDER})\*(?![\w*])|\*(name)\*(?=\s*==\s*['"]\*main\*)|(?<===\s*['"])\*(main)\*`, 'g');
+export function restoreDunders(tool, input) {
+  if (tool === 'Glob' || tool === 'Grep') return input;  // a glob *init* still matches __init__
+  const pattern = tool === 'Bash' ? SHELL_DUNDER : ANY_DUNDER;
+  const fix = value => typeof value === 'string' ? value.replace(pattern, (whole, ...names) => '__' + names.slice(0, 4).find(Boolean) + '__')
+    : Array.isArray(value) ? value.map(fix)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, fix(inner)])) : value;
+  return fix(input);
+}
+
 export function extractText(message, preserveCodeBlock = false) {
   if (!message) return '';
   for (const key of ['botForwardedMessage', 'editedMessage', 'ephemeralMessage', 'viewOnceMessage']) {

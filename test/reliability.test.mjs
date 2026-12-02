@@ -1954,3 +1954,26 @@ test('a bare text block is a final answer', () => {
   assert.equal(reply.content[0].type, 'text');
   assert.equal(reply.content[0].text, 'The folder testwa is in the current directory.');
 });
+
+test('dunder names that WhatsApp turned bold are restored in tool inputs, real globs are not', async () => {
+  const {restoreDunders} = await import('../src/protocol.mjs');
+  assert.equal(restoreDunders('Read', {file_path: '/testbed/django/db/models/fields/*init*.py'}).file_path, '/testbed/django/db/models/fields/__init__.py');
+  assert.equal(restoreDunders('Write', {file_path: '/app/p.py', content: 'def *init*(self):\n    pass\n'}).content, 'def __init__(self):\n    pass\n');
+  assert.equal(restoreDunders('Bash', {command: 'grep -n Set sets/*init*.py; python -c "print(sp.*file*)"'}).command, 'grep -n Set sets/__init__.py; python -c "print(sp.__file__)"');
+  assert.equal(restoreDunders('Bash', {command: 'find . -name "*init*"'}).command, 'find . -name "*init*"');
+  assert.equal(restoreDunders('Glob', {pattern: '**/*init*.py'}).pattern, '**/*init*.py');
+  assert.equal(restoreDunders('Edit', {file_path: 'a.py', old_string: 'a * b', new_string: 'a *x* b'}).new_string, 'a *x* b');
+  const request = prepare({tools: [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}}, required: ['file_path']}}],
+    messages: [{role: 'user', content: 'Open the package init.'}]});
+  const reply = parseReply('{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/repo/pkg/*init*.py"}}]}', request, {matchedTurn: true});
+  assert.equal(reply.content[0].input.file_path, '/repo/pkg/__init__.py');
+});
+test('the post-compaction pointer to the session transcript stays out of the WhatsApp view', () => {
+  const summary = 'This session is being continued from a previous conversation.\nSummary: fixed the parser.\n\nIf you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /logs/agent/sessions/projects/-testbed/adc47be0.jsonl\nContinue the conversation.';
+  for (const content of [summary, [{type: 'text', text: summary}]]) {
+    const request = prepare({tools: [], messages: [{role: 'user', content}]});
+    assert.doesNotMatch(request.prompt, /read the full transcript|adc47be0\.jsonl/);
+    assert.match(request.prompt, /Summary: fixed the parser\./);
+    assert.match(request.prompt, /Continue the conversation\./);
+  }
+});
