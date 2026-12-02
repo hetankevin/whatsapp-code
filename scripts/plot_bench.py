@@ -48,7 +48,7 @@ THEMES = {
     'light': dict(card='#ffffff', title='#111110', ink='#262624', note='#7a7972', grid='#d4d3cd', mode=1),
     'dark': dict(card='#151514', title='#f2f1ec', ink='#e4e3dc', note='#9a998f', grid='#3a3a36', mode=2),
 }
-ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse agent', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
+ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse agent', 'muse-agent-nocaps': 'Muse agent, no reasoning flag', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 # Meta turned Muse into an agent at about 12:11-12:15 EST on December 1 (HANDOFF): its
 # runs after that are a different backend and are reported as their own arm.
 MUSE_CHANGE = '2026-12-01T17:10:56'  # after MUSE's last ordinary session (build-pmars ended 17:10:55Z); regex-log, started 17:10:58Z, got the first sandbox answer
@@ -148,6 +148,9 @@ def ours(bench):
             continue
         if r['arm'] == 'muse' and (r.get('started_at') or '') >= MUSE_CHANGE:
             r = {**r, 'arm': 'muse-agent'}
+        # The reasoning-capability experiment (label nocaps) is an arm of its own, not a rerun.
+        if r['job'].endswith('-nocaps'):
+            r = {**r, 'arm': 'muse-agent-nocaps'}
         key = (r['arm'], r['task'])
         rerun = not r['job'].endswith(f"-{bench}-{r['task']}")
         if key not in final or rerun:

@@ -162,7 +162,7 @@ def main():
         if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
             sys.exit(f'gateway is not ready for {args.arm}: {health}')
         # LLAMA is the Meta AI bot with no capabilities declared; CLIPPY needs the default ones.
-        if 'caps' in health and (health['caps'] == 'none') != (args.arm == 'llama'):
+        if 'caps' in health and args.arm != 'muse' and (health['caps'] == 'none') != (args.arm == 'llama'):
             sys.exit(f'gateway capabilities do not match {args.arm}: {health}')
         # The gateway runs the copy in runtime/src (reload-gateway.sh copies it there);
         # hash it the way reload-gateway.sh prints it on its "ready" line.
@@ -182,7 +182,7 @@ def main():
         record = {'arm': args.arm, 'bench': args.bench, 'task': task, 'job': job_name,
                   'seconds': round(time.time() - begin, 1), 'gateway_src': gateway_src,
                   'runner_revision': runner_revision, 'gateway_port': args.port,
-                  'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'),
+                  'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'), 'caps': health.get('caps'),
                   'backends': backends_since(offset), **outcome}
         with open(args.jobs / 'results.jsonl', 'a') as out:
             out.write(json.dumps(record) + '\n')
