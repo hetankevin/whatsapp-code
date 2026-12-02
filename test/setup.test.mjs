@@ -7,7 +7,7 @@ test('with no bot configured the gateway serves Meta AI, Muse (optional) and Lla
   const bots = defaultBots(8787);
   assert.deepEqual(bots.map(b => [b.port, b.bot, b.caps ?? null, Boolean(b.optional)]), [
     [8787, '867051314767696@bot', null, false],
-    [8788, '1807055946647697@bot', null, true],
+    [8788, '1807055946647697@bot', 'none', true],
     [8789, '867051314767696@bot', 'none', false]]);
   assert.deepEqual(BOTS, {clippy: 0, muse: 1, llama: 2});
 });

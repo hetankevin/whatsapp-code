@@ -35,7 +35,7 @@ const serves = h => {
   if (!h) return false;
   const jid = h.bot ?? h.target;
   if (!jid) return h.ready !== undefined;  // a gateway that does not say which bot it serves (older, or a test stub)
-  if (bot === 'muse') return jid === MUSE_JID && h.caps !== 'none';
+  if (bot === 'muse') return jid === MUSE_JID;  // with or without the reasoning capability
   return jid !== MUSE_JID && (h.caps === 'none') === (bot === 'llama');
 };
 let base;

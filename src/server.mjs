@@ -195,7 +195,9 @@ export function defaultBots(port) {
   const log = name => process.env.WA_REPLY_LOG ? process.env.WA_REPLY_LOG.replace(/(\.jsonl)?$/, `-${name}$1`) : undefined;
   return [
     {port: port + BOTS.clippy, bot: '867051314767696@bot', replyLog: log('meta-ai')},
-    {port: port + BOTS.muse, bot: '1807055946647697@bot', replyLog: log('muse'), optional: true},
+    // Muse without the reasoning capability: same pass rate within one task, 39% less time, 22% fewer
+    // replies (Terminal-Bench block 3 A/B, December 2).
+    {port: port + BOTS.muse, bot: '1807055946647697@bot', caps: 'none', replyLog: log('muse'), optional: true},
     {port: port + BOTS.llama, bot: '867051314767696@bot', caps: 'none', replyLog: log('llama')}
   ];
 }
