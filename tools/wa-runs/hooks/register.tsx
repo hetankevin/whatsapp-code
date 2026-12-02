@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { FsEntry, Register } from 'claude-code'
 
 import type { Run } from '../types'
 
@@ -10,7 +10,9 @@ import type { Run } from '../types'
 const EV = '/Users/kevin/Library/Application Support/whatsapp-code-evals'
 const JOBS = `${EV}/bench/jobs`
 const LOGS = `${EV}/wa-eval.g8Qrqn`
-const STALE_MS = 45 * 60 * 1000 // a transcript unchanged this long is not live
+const STALE_MS = 45 * 60 * 1000 // a queue log unchanged this long has no live run
+const DOCKER = '/opt/homebrew/bin/docker'
+const DOCKER_HOST = 'unix:///Users/kevin/.colima/evals/docker.sock'
 const PANE = 'wa-runs'
 const GREEN = '#25d366'
 const ARMS: Record<string, string> = { muse: 'Muse', llama: 'Llama', clippy: 'CLIPPY' }
@@ -92,20 +94,30 @@ async function refresh($: any) {
       // harbor writes the job's result.json when the job starts; the trial's appears only at the end.
       const dir = `${JOBS}/${job}`
       if (!(await $.fs.exists(dir))) continue
-      const trial = (await $.fs.list(dir)).find((entry: any) => entry.kind === 'directory' && entry.name.includes('__'))
+      const trial = (await $.fs.list(dir)).find((entry: FsEntry) => entry.kind === 'dir' && entry.name.includes('__'))
       if (trial && (await $.fs.exists(`${dir}/${trial.name}/result.json`))) continue
-      const file = trial && `${dir}/${trial.name}/agent/claude-code.txt`
       let calls = 0
       let events: Run['events'] = [{ kind: 'result', text: 'starting the task container…' }]
-      if (file && (await $.fs.exists(file))) {
-        if (Date.now() - (await $.fs.stat(file)).mtimeMs > STALE_MS) continue
-        ;({ calls, events } = transcript(await $.fs.read(file)))
+      // harbor copies the agent's output out of the container only at the end; while the run is
+      // live, read Claude Code's stream inside the task container (named after the trial).
+      if (trial) {
+        const container = `${trial.name.toLowerCase()}__env-main-1`
+        try {
+          const out = await $.process.run([DOCKER, 'exec', container, 'cat', '/logs/agent/claude-code.txt'],
+            { env: { DOCKER_HOST: DOCKER_HOST }, timeoutMs: 10000 })
+          if (out.exitCode === 0 && out.stdout.trim()) ({ calls, events } = transcript(out.stdout))
+          else if (out.exitCode !== 0) events = [{ kind: 'result', text: 'live transcript unavailable: ' + clip(out.stderr || `exit ${out.exitCode}`, 120) }]
+        } catch (error) {
+          events = [{ kind: 'result', text: 'live transcript unavailable: ' + clip(String(error), 120) }]
+        }
       }
       if (!started.has(job)) started.set(job, Date.now())
       live.push({ job, ...parseJob(job), calls, seconds: (Date.now() - started.get(job)!) / 1000, events })
     }
     await update($, runs, () => live)
     await update($, lastResult, () => newest)
+  } catch (error) {
+    $.ui.status('wa-runs error: ' + clip(String(error), 140))
   } finally {
     busy = false
   }
@@ -118,9 +130,19 @@ async function watch($: any, job: string) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    await $.command.register({ name: 'wa-runs', description: 'Watch the live whatsapp-code benchmark runs' })
     await refresh($)
     $.clock.every(4000, () => refresh($))
     return next(e)
+  })
+
+  // /wa-runs opens the pane on the newest live run (a pane you open shows at any width).
+  on('command.run', { command: 'wa-runs' }, async $ => {
+    await refresh($)
+    const live = await read($, runs)
+    if (!live.length) return { text: 'No benchmark task is running right now.' }
+    await watch($, live[0]!.job)
+    return { text: `Watching ${live[0]!.job}. Switch runs with the buttons at the top of the pane.` }
   })
 
   // Above the prompt, at any width: the live runs, each with a Watch button.
@@ -136,7 +158,7 @@ export const register: Register = on => {
         {live.map(run => (
           <Box flexDirection="row">
             <Text bold color={GREEN}>{`● ${ARMS[run.arm] ?? run.arm} `}</Text>
-            <Text>{clip(`${run.bench === 'tb' ? 'Terminal-Bench' : 'SWE-bench'} · ${run.task} · ${run.calls} calls · ${clock(run.seconds)} `, width - 10)}</Text>
+            <Text>{clip(`${run.bench === 'tb' ? 'Terminal-Bench' : 'SWE-bench'} · ${run.task} · ${run.calls} calls · ${clock(run.seconds)} ${run.calls ? '' : '· ' + (run.events[run.events.length - 1]?.text ?? '')} `, width - 10)}</Text>
             <Button key={run.job} label="Watch" onPress={() => watch($, run.job)} />
           </Box>
         ))}
@@ -150,7 +172,7 @@ export const register: Register = on => {
     const live = await read($, runs)
     const want = await read($, selected)
     const run = live.find(r => r.job === want) ?? live[0]
-    const width = Math.max(30, (e.viewport?.columns ?? 80) - 4)
+    const width = 300  // each row truncates itself at the pane's width (wrap="truncate-end")
     const room = Math.max(4, (e.viewport?.rows ?? 30) - 6)
     if (!run) return <Text dimColor>No benchmark task is running right now.</Text>
     const rows: { text: string; kind: string }[] = []
@@ -170,7 +192,7 @@ export const register: Register = on => {
             {live.map(other => <Button key={other.job} label={ARMS[other.arm] ?? other.arm} onPress={() => watch($, other.job)} />)}
           </Box>
         )}
-        {rows.slice(-room).map(row => <Text dimColor={row.kind === 'result'} color={row.kind === 'call' ? GREEN : undefined}>{row.text}</Text>)}
+        {rows.slice(-room).map(row => <Text wrap="truncate-end" dimColor={row.kind === 'result'} color={row.kind === 'call' ? GREEN : undefined}>{row.text}</Text>)}
       </Box>
     )
   })
