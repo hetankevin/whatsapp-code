@@ -114,9 +114,9 @@ def refresh():
     for r in rows:
         # Infrastructure, not the model, ended the attempt: the WhatsApp request timed out (the 504s
         # before z28), the transport's deadline passed, Meta could not generate a reply, or the
-        # connection to the gateway dropped. The attempt is void and the task is run again. A model
-        # that sent no valid call after the repair, or work the gateway cannot carry (an image), is
-        # a failure.
+        # connection to the gateway dropped, or the gateway refused an image a tool returned (fixed
+        # in z25). The attempt is void and the task is run again. A model that sent no valid call
+        # after the repair is a failure.
         final = ''
         for path in (EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt'):
             for line in path.read_text(errors='replace').splitlines():
@@ -128,7 +128,8 @@ def refresh():
                     if o.get('type') == 'result':
                         final = str(o.get('result') or '')
         r['gateway_error'] = bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
-                                           r'WhatsApp Meta AI could not generate a response)|Connection dropped)', final))
+                                           r'WhatsApp Meta AI could not generate a response|Unsupported content type: image)'
+                                           r'|Connection dropped)', final))
         # Failed before Claude Code first called the model: harbor's agent-setup
         # timeout, or the apt install of the old setup exiting non-zero.
         r['setup_failed'] = r.get('exception') == 'AgentSetupTimeoutError' or (

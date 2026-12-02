@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="654" viewBox="0 0 1120 654" role="img" aria-label="Terminal-Bench 2.1: Score">
 <title>Terminal-Bench 2.1: Score</title>
-<desc>Claude Fable 5 (xhigh, Claude Code): 83.8%; GPT-5.5 (xhigh, Codex): 83.2%; Muse Spark 1.2 (Muse Code): 82.9%; Grok 4.5 (high, Cursor CLI): 79.3%; Claude Opus 4.8 (high, Claude Code): 78.9%; GPT-5.6 Terra (max, Codex): 78.4%; GPT-5.6 Sol (max, Codex): 76.2%; Muse Spark 1.1 (xhigh, mini-SWE-agent): 76.2%; GPT-5.6 Luna (max, Codex): 75.7%; Claude Sonnet 5 (high, Claude Code): 74.6%; Gemini 3 Pro (high, Terminus 2): 73.9%; Claude Opus 4.7 (max, Claude Code): 68.9%; Meta AI CLIPPY (via WhatsApp, 14/21): 66.7%; Gemini 3.1 Pro (high, Gemini CLI): 65.8%; Muse agent (via WhatsApp, 19/32): 59.4%; GLM-5.1 (max, Claude Code): 58.7%; Meta AI Llama (via WhatsApp, 4/28): 14.3%</desc>
+<desc>Claude Fable 5 (xhigh, Claude Code): 83.8%; GPT-5.5 (xhigh, Codex): 83.2%; Muse Spark 1.2 (Muse Code): 82.9%; Grok 4.5 (high, Cursor CLI): 79.3%; Claude Opus 4.8 (high, Claude Code): 78.9%; GPT-5.6 Terra (max, Codex): 78.4%; GPT-5.6 Sol (max, Codex): 76.2%; Muse Spark 1.1 (xhigh, mini-SWE-agent): 76.2%; GPT-5.6 Luna (max, Codex): 75.7%; Claude Sonnet 5 (high, Claude Code): 74.6%; Gemini 3 Pro (high, Terminus 2): 73.9%; Claude Opus 4.7 (max, Claude Code): 68.9%; Meta AI CLIPPY (via WhatsApp, 14/21): 66.7%; Gemini 3.1 Pro (high, Gemini CLI): 65.8%; Muse agent (via WhatsApp, 19/29): 65.5%; GLM-5.1 (max, Claude Code): 58.7%; Meta AI Llama (via WhatsApp, 4/28): 14.3%</desc>
 <rect width="1120" height="654" rx="16" fill="#ffffff"/>
 <text x="32" y="62" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif" font-size="34" fill="#111110">Terminal-Bench 2.1: Score</text>
 <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
@@ -67,10 +67,10 @@
 <use href="#logo-google" x="892.8" y="404" width="22" height="22"/>
 <text transform="translate(908.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Gemini 3.1 Pro</tspan><tspan font-size="12" fill="#7a7972">  (high, Gemini CLI)</tspan></text>
 <rect x="932.2" y="94" width="52.9" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
-<path d="M939.5,392 V238.2 Q939.5,235.2 942.5,235.2 H974.9 Q977.9,235.2 977.9,238.2 V392 Z" fill="#25d366"/>
-<text x="958.7" y="226.2" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">59.4%</text>
+<path d="M939.5,392 V222.0 Q939.5,219.0 942.5,219.0 H974.9 Q977.9,219.0 977.9,222.0 V392 Z" fill="#25d366"/>
+<text x="958.7" y="210.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">65.5%</text>
 <use href="#logo-whatsapp" x="947.7" y="404" width="22" height="22"/>
-<text transform="translate(963.7,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Muse agent</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 19/32</tspan></text>
+<text transform="translate(963.7,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Muse agent</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 19/29</tspan></text>
 <path d="M994.4,392 V240.0 Q994.4,237.0 997.4,237.0 H1029.8 Q1032.8,237.0 1032.8,240.0 V392 Z" fill="#2f5fe0"/>
 <text x="1013.6" y="228.0" text-anchor="middle" font-size="12.5" fill="#262624">58.7%</text>
 <use href="#logo-zai" x="1002.6" y="404" width="22" height="22"/>
