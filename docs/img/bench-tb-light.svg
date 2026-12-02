@@ -1,86 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="654" viewBox="0 0 1120 654" role="img" aria-label="Terminal-Bench 2.1: Score">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="703" viewBox="0 0 1120 703" role="img" aria-label="Terminal-Bench 2.1: Score">
 <title>Terminal-Bench 2.1: Score</title>
-<desc>Claude Fable 5 (xhigh, Claude Code): 83.8%; GPT-5.5 (xhigh, Codex): 83.2%; Muse Spark 1.2 (Muse Code): 82.9%; Grok 4.5 (high, Cursor CLI): 79.3%; Claude Opus 4.8 (high, Claude Code): 78.9%; GPT-5.6 Terra (max, Codex): 78.4%; GPT-5.6 Sol (max, Codex): 76.2%; Muse Spark 1.1 (xhigh, mini-SWE-agent): 76.2%; GPT-5.6 Luna (max, Codex): 75.7%; Claude Sonnet 5 (high, Claude Code): 74.6%; Gemini 3 Pro (high, Terminus 2): 73.9%; Claude Opus 4.7 (max, Claude Code): 68.9%; Meta AI CLIPPY (via WhatsApp, 14/21): 66.7%; Gemini 3.1 Pro (high, Gemini CLI): 65.8%; Muse agent (via WhatsApp, 19/29): 65.5%; GLM-5.1 (max, Claude Code): 58.7%; Meta AI Llama (via WhatsApp, 4/28): 14.3%</desc>
-<rect width="1120" height="654" rx="16" fill="#ffffff"/>
+<desc>Claude Fable 5 (xhigh, Claude Code): 83.8%; GPT-5.5 (xhigh, Codex): 83.2%; Muse Spark 1.2 (Muse Code): 82.9%; Grok 4.5 (high, Cursor CLI): 79.3%; Claude Opus 4.8 (high, Claude Code): 78.9%; GPT-5.6 Terra (max, Codex): 78.4%; GPT-5.6 Sol (max, Codex): 76.2%; Muse Spark 1.1 (xhigh, mini-SWE-agent): 76.2%; GPT-5.6 Luna (max, Codex): 75.7%; Claude Sonnet 5 (high, Claude Code): 74.6%; Gemini 3 Pro (high, Terminus 2): 73.9%; Muse agent, reasoning off (via WhatsApp, 11/15): 73.3%; Meta AI CLIPPY (via WhatsApp, 15/21): 71.4%; Claude Opus 4.7 (max, Claude Code): 68.9%; Gemini 3.1 Pro (high, Gemini CLI): 65.8%; Muse agent, reasoning on (via WhatsApp, 15/24): 62.5%; GLM-5.1 (max, Claude Code): 58.7%; Meta AI Llama (via WhatsApp, 4/28): 14.3%</desc>
+<rect width="1120" height="703" rx="16" fill="#ffffff"/>
 <text x="32" y="62" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif" font-size="34" fill="#111110">Terminal-Bench 2.1: Score</text>
 <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 <defs><symbol id="logo-anthropic" viewBox="0 0 24 24"><g fill="#262624" fill-rule="evenodd"><path d="M13.827 3.52h3.603L24 20h-3.603l-6.57-16.48zm-7.258 0h3.767L16.906 20h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm4.132 9.959L8.453 7.687 6.205 13.48H10.7z"></path></g></symbol><symbol id="logo-openai" viewBox="0 0 24 24"><g fill="#262624" fill-rule="evenodd"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path></g></symbol><symbol id="logo-meta" viewBox="0 0 24 24"><path d="M6.897 4h-.024l-.031 2.615h.022c1.715 0 3.046 1.357 5.94 6.246l.175.297.012.02 1.62-2.438-.012-.019a48.763 48.763 0 00-1.098-1.716 28.01 28.01 0 00-1.175-1.629C10.413 4.932 8.812 4 6.896 4z" fill="url(#lobe-icons-meta-0-_R_0_)"></path><path d="M6.873 4C4.95 4.01 3.247 5.258 2.02 7.17a4.352 4.352 0 00-.01.017l2.254 1.231.011-.017c.718-1.083 1.61-1.774 2.568-1.785h.021L6.896 4h-.023z" fill="url(#lobe-icons-meta-1-_R_0_)"></path><path d="M2.019 7.17l-.011.017C1.2 8.447.598 9.995.274 11.664l-.005.022 2.534.6.004-.022c.27-1.467.786-2.828 1.456-3.845l.011-.017L2.02 7.17z" fill="url(#lobe-icons-meta-2-_R_0_)"></path><path d="M2.807 12.264l-2.533-.6-.005.022c-.177.918-.267 1.851-.269 2.786v.023l2.598.233v-.023a12.591 12.591 0 01.21-2.44z" fill="url(#lobe-icons-meta-3-_R_0_)"></path><path d="M2.677 15.537a5.462 5.462 0 01-.079-.813v-.022L0 14.468v.024a8.89 8.89 0 00.146 1.652l2.535-.585a4.106 4.106 0 01-.004-.022z" fill="url(#lobe-icons-meta-4-_R_0_)"></path><path d="M3.27 16.89c-.284-.31-.484-.756-.589-1.328l-.004-.021-2.535.585.004.021c.192 1.01.568 1.85 1.106 2.487l.014.017 2.018-1.745a2.106 2.106 0 01-.015-.016z" fill="url(#lobe-icons-meta-5-_R_0_)"></path><path d="M10.78 9.654c-1.528 2.35-2.454 3.825-2.454 3.825-2.035 3.2-2.739 3.917-3.871 3.917a1.545 1.545 0 01-1.186-.508l-2.017 1.744.014.017C2.01 19.518 3.058 20 4.356 20c1.963 0 3.374-.928 5.884-5.33l1.766-3.13a41.283 41.283 0 00-1.227-1.886z" fill="#0082FB"></path><path d="M13.502 5.946l-.016.016c-.4.43-.786.908-1.16 1.416.378.483.768 1.024 1.175 1.63.48-.743.928-1.345 1.367-1.807l.016-.016-1.382-1.24z" fill="url(#lobe-icons-meta-6-_R_0_)"></path><path d="M20.918 5.713C19.853 4.633 18.583 4 17.225 4c-1.432 0-2.637.787-3.723 1.944l-.016.016 1.382 1.24.016-.017c.715-.747 1.408-1.12 2.176-1.12.826 0 1.6.39 2.27 1.075l.015.016 1.589-1.425-.016-.016z" fill="#0082FB"></path><path d="M23.998 14.125c-.06-3.467-1.27-6.566-3.064-8.396l-.016-.016-1.588 1.424.015.016c1.35 1.392 2.277 3.98 2.361 6.971v.023h2.292v-.022z" fill="url(#lobe-icons-meta-7-_R_0_)"></path><path d="M23.998 14.15v-.023h-2.292v.022c.004.14.006.282.006.424 0 .815-.121 1.474-.368 1.95l-.011.022 1.708 1.782.013-.02c.62-.96.946-2.293.946-3.91 0-.083 0-.165-.002-.247z" fill="url(#lobe-icons-meta-8-_R_0_)"></path><path d="M21.344 16.52l-.011.02c-.214.402-.519.67-.917.787l.778 2.462a3.493 3.493 0 00.438-.182 3.558 3.558 0 001.366-1.218l.044-.065.012-.02-1.71-1.784z" fill="url(#lobe-icons-meta-9-_R_0_)"></path><path d="M19.92 17.393c-.262 0-.492-.039-.718-.14l-.798 2.522c.449.153.927.222 1.46.222.492 0 .943-.073 1.352-.215l-.78-2.462c-.167.05-.341.075-.517.073z" fill="url(#lobe-icons-meta-10-_R_0_)"></path><path d="M18.323 16.534l-.014-.017-1.836 1.914.016.017c.637.682 1.246 1.105 1.937 1.337l.797-2.52c-.291-.125-.573-.353-.9-.731z" fill="url(#lobe-icons-meta-11-_R_0_)"></path><path d="M18.309 16.515c-.55-.642-1.232-1.712-2.303-3.44l-1.396-2.336-.011-.02-1.62 2.438.012.02.989 1.668c.959 1.61 1.74 2.774 2.493 3.585l.016.016 1.834-1.914a2.353 2.353 0 01-.014-.017z" fill="url(#lobe-icons-meta-12-_R_0_)"></path><defs><linearGradient id="lobe-icons-meta-0-_R_0_" x1="75.897%" x2="26.312%" y1="89.199%" y2="12.194%"><stop offset=".06%" stop-color="#0867DF"></stop><stop offset="45.39%" stop-color="#0668E1"></stop><stop offset="85.91%" stop-color="#0064E0"></stop></linearGradient><linearGradient id="lobe-icons-meta-1-_R_0_" x1="21.67%" x2="97.068%" y1="75.874%" y2="23.985%"><stop offset="13.23%" stop-color="#0064DF"></stop><stop offset="99.88%" stop-color="#0064E0"></stop></linearGradient><linearGradient id="lobe-icons-meta-2-_R_0_" x1="38.263%" x2="60.895%" y1="89.127%" y2="16.131%"><stop offset="1.47%" stop-color="#0072EC"></stop><stop offset="68.81%" stop-color="#0064DF"></stop></linearGradient><linearGradient id="lobe-icons-meta-3-_R_0_" x1="47.032%" x2="52.15%" y1="90.19%" y2="15.745%"><stop offset="7.31%" stop-color="#007CF6"></stop><stop offset="99.43%" stop-color="#0072EC"></stop></linearGradient><linearGradient id="lobe-icons-meta-4-_R_0_" x1="52.155%" x2="47.591%" y1="58.301%" y2="37.004%"><stop offset="7.31%" stop-color="#007FF9"></stop><stop offset="100%" stop-color="#007CF6"></stop></linearGradient><linearGradient id="lobe-icons-meta-5-_R_0_" x1="37.689%" x2="61.961%" y1="12.502%" y2="63.624%"><stop offset="7.31%" stop-color="#007FF9"></stop><stop offset="100%" stop-color="#0082FB"></stop></linearGradient><linearGradient id="lobe-icons-meta-6-_R_0_" x1="34.808%" x2="62.313%" y1="68.859%" y2="23.174%"><stop offset="27.99%" stop-color="#007FF8"></stop><stop offset="91.41%" stop-color="#0082FB"></stop></linearGradient><linearGradient id="lobe-icons-meta-7-_R_0_" x1="43.762%" x2="57.602%" y1="6.235%" y2="98.514%"><stop offset="0%" stop-color="#0082FB"></stop><stop offset="99.95%" stop-color="#0081FA"></stop></linearGradient><linearGradient id="lobe-icons-meta-8-_R_0_" x1="60.055%" x2="39.88%" y1="4.661%" y2="69.077%"><stop offset="6.19%" stop-color="#0081FA"></stop><stop offset="100%" stop-color="#0080F9"></stop></linearGradient><linearGradient id="lobe-icons-meta-9-_R_0_" x1="30.282%" x2="61.081%" y1="59.32%" y2="33.244%"><stop offset="0%" stop-color="#027AF3"></stop><stop offset="100%" stop-color="#0080F9"></stop></linearGradient><linearGradient id="lobe-icons-meta-10-_R_0_" x1="20.433%" x2="82.112%" y1="50.001%" y2="50.001%"><stop offset="0%" stop-color="#0377EF"></stop><stop offset="99.94%" stop-color="#0279F1"></stop></linearGradient><linearGradient id="lobe-icons-meta-11-_R_0_" x1="40.303%" x2="72.394%" y1="35.298%" y2="57.811%"><stop offset=".19%" stop-color="#0471E9"></stop><stop offset="100%" stop-color="#0377EF"></stop></linearGradient><linearGradient id="lobe-icons-meta-12-_R_0_" x1="32.254%" x2="68.003%" y1="19.719%" y2="84.908%"><stop offset="27.65%" stop-color="#0867DF"></stop><stop offset="100%" stop-color="#0471E9"></stop></linearGradient></defs></symbol><symbol id="logo-xai" viewBox="0 0 24 24"><g fill="#262624" fill-rule="evenodd"><path d="M6.469 8.776L16.512 23h-4.464L2.005 8.776H6.47zm-.004 7.9l2.233 3.164L6.467 23H2l4.465-6.324zM22 2.582V23h-3.659V7.764L22 2.582zM22 1l-9.952 14.095-2.233-3.163L17.533 1H22z"></path></g></symbol><symbol id="logo-google" viewBox="0 0 24 24"><path d="M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z" fill="#4285F4"></path><path d="M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z" fill="#34A853"></path><path d="M5.84 14.175A6.65 6.65 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.67-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z" fill="#FBBC05"></path><path d="M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z" fill="#EB4335"></path></symbol><symbol id="logo-whatsapp" viewBox="0 0 24 24"><g fill="#25d366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></g></symbol><symbol id="logo-zai" viewBox="0 0 24 24"><g fill="#262624" fill-rule="evenodd"><path d="M12.105 2L9.927 4.953H.653L2.83 2h9.276zM23.254 19.048L21.078 22h-9.242l2.174-2.952h9.244zM24 2L9.264 22H0L14.736 2H24z"></path></g></symbol></defs>
-<line x1="154" y1="326.0" x2="1096" y2="326.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
-<line x1="154" y1="260.0" x2="1096" y2="260.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
-<line x1="154" y1="194.0" x2="1096" y2="194.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
-<line x1="154" y1="128.0" x2="1096" y2="128.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
-<path d="M170.6,392 V173.8 Q170.6,170.8 173.6,170.8 H206.1 Q209.1,170.8 209.1,173.8 V392 Z" fill="#c8775b"/>
-<text x="189.8" y="161.8" text-anchor="middle" font-size="12.5" fill="#262624">83.8%</text>
-<use href="#logo-anthropic" x="178.8" y="404" width="22" height="22"/>
-<text transform="translate(194.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Fable 5</tspan><tspan font-size="12" fill="#7a7972">  (xhigh, Claude Code)</tspan></text>
-<path d="M225.5,392 V175.4 Q225.5,172.4 228.5,172.4 H261.0 Q264.0,172.4 264.0,175.4 V392 Z" fill="#1d1d1b"/>
-<text x="244.8" y="163.4" text-anchor="middle" font-size="12.5" fill="#262624">83.2%</text>
-<use href="#logo-openai" x="233.8" y="404" width="22" height="22"/>
-<text transform="translate(249.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.5</tspan><tspan font-size="12" fill="#7a7972">  (xhigh, Codex)</tspan></text>
-<path d="M280.5,392 V176.1 Q280.5,173.1 283.5,173.1 H315.9 Q318.9,173.1 318.9,176.1 V392 Z" fill="#1877f2"/>
-<text x="299.7" y="164.1" text-anchor="middle" font-size="12.5" fill="#262624">82.9%</text>
-<use href="#logo-meta" x="288.7" y="404" width="22" height="22"/>
-<text transform="translate(304.7,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Muse Spark 1.2</tspan><tspan font-size="12" fill="#7a7972">  (Muse Code)</tspan></text>
-<path d="M335.4,392 V185.6 Q335.4,182.6 338.4,182.6 H370.8 Q373.8,182.6 373.8,185.6 V392 Z" fill="#7c6fd8"/>
-<text x="354.6" y="173.6" text-anchor="middle" font-size="12.5" fill="#262624">79.3%</text>
-<use href="#logo-xai" x="343.6" y="404" width="22" height="22"/>
-<text transform="translate(359.6,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Grok 4.5</tspan><tspan font-size="12" fill="#7a7972">  (high, Cursor CLI)</tspan></text>
-<path d="M390.3,392 V186.7 Q390.3,183.7 393.3,183.7 H425.7 Q428.7,183.7 428.7,186.7 V392 Z" fill="#c8775b"/>
-<text x="409.5" y="174.7" text-anchor="middle" font-size="12.5" fill="#262624">78.9%</text>
-<use href="#logo-anthropic" x="398.5" y="404" width="22" height="22"/>
-<text transform="translate(414.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Opus 4.8</tspan><tspan font-size="12" fill="#7a7972">  (high, Claude Code)</tspan></text>
-<path d="M445.2,392 V188.0 Q445.2,185.0 448.2,185.0 H480.7 Q483.7,185.0 483.7,188.0 V392 Z" fill="#1d1d1b"/>
-<text x="464.4" y="176.0" text-anchor="middle" font-size="12.5" fill="#262624">78.4%</text>
-<use href="#logo-openai" x="453.4" y="404" width="22" height="22"/>
-<text transform="translate(469.4,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.6 Terra</tspan><tspan font-size="12" fill="#7a7972">  (max, Codex)</tspan></text>
-<path d="M500.1,392 V193.8 Q500.1,190.8 503.1,190.8 H535.6 Q538.6,190.8 538.6,193.8 V392 Z" fill="#1d1d1b"/>
-<text x="519.4" y="181.8" text-anchor="middle" font-size="12.5" fill="#262624">76.2%</text>
-<use href="#logo-openai" x="508.4" y="404" width="22" height="22"/>
-<text transform="translate(524.4,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.6 Sol</tspan><tspan font-size="12" fill="#7a7972">  (max, Codex)</tspan></text>
-<path d="M555.1,392 V193.8 Q555.1,190.8 558.1,190.8 H590.5 Q593.5,190.8 593.5,193.8 V392 Z" fill="#1877f2"/>
-<text x="574.3" y="181.8" text-anchor="middle" font-size="12.5" fill="#262624">76.2%</text>
-<use href="#logo-meta" x="563.3" y="404" width="22" height="22"/>
-<text transform="translate(579.3,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Muse Spark 1.1</tspan><tspan font-size="12" fill="#7a7972">  (xhigh, mini-SWE-agent)</tspan></text>
-<path d="M610.0,392 V195.2 Q610.0,192.2 613.0,192.2 H645.4 Q648.4,192.2 648.4,195.2 V392 Z" fill="#1d1d1b"/>
-<text x="629.2" y="183.2" text-anchor="middle" font-size="12.5" fill="#262624">75.7%</text>
-<use href="#logo-openai" x="618.2" y="404" width="22" height="22"/>
-<text transform="translate(634.2,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.6 Luna</tspan><tspan font-size="12" fill="#7a7972">  (max, Codex)</tspan></text>
-<path d="M664.9,392 V198.1 Q664.9,195.1 667.9,195.1 H700.3 Q703.3,195.1 703.3,198.1 V392 Z" fill="#c8775b"/>
-<text x="684.1" y="186.1" text-anchor="middle" font-size="12.5" fill="#262624">74.6%</text>
-<use href="#logo-anthropic" x="673.1" y="404" width="22" height="22"/>
-<text transform="translate(689.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Sonnet 5</tspan><tspan font-size="12" fill="#7a7972">  (high, Claude Code)</tspan></text>
-<path d="M719.8,392 V199.9 Q719.8,196.9 722.8,196.9 H755.2 Q758.2,196.9 758.2,199.9 V392 Z" fill="#34a853"/>
-<text x="739.0" y="187.9" text-anchor="middle" font-size="12.5" fill="#262624">73.9%</text>
-<use href="#logo-google" x="728.0" y="404" width="22" height="22"/>
-<text transform="translate(744.0,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Gemini 3 Pro</tspan><tspan font-size="12" fill="#7a7972">  (high, Terminus 2)</tspan></text>
-<path d="M774.7,392 V213.1 Q774.7,210.1 777.7,210.1 H810.2 Q813.2,210.1 813.2,213.1 V392 Z" fill="#c8775b"/>
-<text x="793.9" y="201.1" text-anchor="middle" font-size="12.5" fill="#262624">68.9%</text>
-<use href="#logo-anthropic" x="782.9" y="404" width="22" height="22"/>
-<text transform="translate(798.9,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Opus 4.7</tspan><tspan font-size="12" fill="#7a7972">  (max, Claude Code)</tspan></text>
-<rect x="822.4" y="94" width="52.9" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
-<path d="M829.6,392 V219.0 Q829.6,216.0 832.6,216.0 H865.1 Q868.1,216.0 868.1,219.0 V392 Z" fill="#25d366"/>
-<text x="848.9" y="207.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">66.7%</text>
-<use href="#logo-whatsapp" x="837.9" y="404" width="22" height="22"/>
-<text transform="translate(853.9,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Meta AI CLIPPY</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 14/21</tspan></text>
-<path d="M884.6,392 V221.3 Q884.6,218.3 887.6,218.3 H920.0 Q923.0,218.3 923.0,221.3 V392 Z" fill="#34a853"/>
-<text x="903.8" y="209.3" text-anchor="middle" font-size="12.5" fill="#262624">65.8%</text>
-<use href="#logo-google" x="892.8" y="404" width="22" height="22"/>
-<text transform="translate(908.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Gemini 3.1 Pro</tspan><tspan font-size="12" fill="#7a7972">  (high, Gemini CLI)</tspan></text>
-<rect x="932.2" y="94" width="52.9" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
-<path d="M939.5,392 V222.0 Q939.5,219.0 942.5,219.0 H974.9 Q977.9,219.0 977.9,222.0 V392 Z" fill="#25d366"/>
-<text x="958.7" y="210.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">65.5%</text>
-<use href="#logo-whatsapp" x="947.7" y="404" width="22" height="22"/>
-<text transform="translate(963.7,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Muse agent</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 19/29</tspan></text>
-<path d="M994.4,392 V240.0 Q994.4,237.0 997.4,237.0 H1029.8 Q1032.8,237.0 1032.8,240.0 V392 Z" fill="#2f5fe0"/>
-<text x="1013.6" y="228.0" text-anchor="middle" font-size="12.5" fill="#262624">58.7%</text>
-<use href="#logo-zai" x="1002.6" y="404" width="22" height="22"/>
-<text transform="translate(1018.6,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GLM-5.1</tspan><tspan font-size="12" fill="#7a7972">  (max, Claude Code)</tspan></text>
-<rect x="1042.1" y="94" width="52.9" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
-<path d="M1049.3,392 V357.3 Q1049.3,354.3 1052.3,354.3 H1084.8 Q1087.8,354.3 1087.8,357.3 V392 Z" fill="#25d366"/>
-<text x="1068.5" y="345.3" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">14.3%</text>
-<use href="#logo-whatsapp" x="1057.5" y="404" width="22" height="22"/>
-<text transform="translate(1073.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Meta AI Llama</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 4/28</tspan></text>
-<line x1="154" y1="392" x2="1096" y2="392" stroke="#d4d3cd"/>
+<line x1="156" y1="326.0" x2="1096" y2="326.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
+<line x1="156" y1="260.0" x2="1096" y2="260.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
+<line x1="156" y1="194.0" x2="1096" y2="194.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
+<line x1="156" y1="128.0" x2="1096" y2="128.0" stroke="#d4d3cd" stroke-dasharray="1.5 4" stroke-linecap="round"/>
+<path d="M171.7,392 V173.8 Q171.7,170.8 174.7,170.8 H205.0 Q208.0,170.8 208.0,173.8 V392 Z" fill="#c8775b"/>
+<text x="189.9" y="161.8" text-anchor="middle" font-size="12.5" fill="#262624">83.8%</text>
+<use href="#logo-anthropic" x="178.9" y="404" width="22" height="22"/>
+<text transform="translate(194.9,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Fable 5</tspan><tspan font-size="12" fill="#7a7972">  (xhigh, Claude Code)</tspan></text>
+<path d="M223.5,392 V175.4 Q223.5,172.4 226.5,172.4 H256.8 Q259.8,172.4 259.8,175.4 V392 Z" fill="#1d1d1b"/>
+<text x="241.6" y="163.4" text-anchor="middle" font-size="12.5" fill="#262624">83.2%</text>
+<use href="#logo-openai" x="230.6" y="404" width="22" height="22"/>
+<text transform="translate(246.6,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.5</tspan><tspan font-size="12" fill="#7a7972">  (xhigh, Codex)</tspan></text>
+<path d="M275.3,392 V176.1 Q275.3,173.1 278.3,173.1 H308.5 Q311.5,173.1 311.5,176.1 V392 Z" fill="#1877f2"/>
+<text x="293.4" y="164.1" text-anchor="middle" font-size="12.5" fill="#262624">82.9%</text>
+<use href="#logo-meta" x="282.4" y="404" width="22" height="22"/>
+<text transform="translate(298.4,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Muse Spark 1.2</tspan><tspan font-size="12" fill="#7a7972">  (Muse Code)</tspan></text>
+<path d="M327.1,392 V185.6 Q327.1,182.6 330.1,182.6 H360.3 Q363.3,182.6 363.3,185.6 V392 Z" fill="#7c6fd8"/>
+<text x="345.2" y="173.6" text-anchor="middle" font-size="12.5" fill="#262624">79.3%</text>
+<use href="#logo-xai" x="334.2" y="404" width="22" height="22"/>
+<text transform="translate(350.2,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Grok 4.5</tspan><tspan font-size="12" fill="#7a7972">  (high, Cursor CLI)</tspan></text>
+<path d="M378.8,392 V186.7 Q378.8,183.7 381.8,183.7 H412.1 Q415.1,183.7 415.1,186.7 V392 Z" fill="#c8775b"/>
+<text x="397.0" y="174.7" text-anchor="middle" font-size="12.5" fill="#262624">78.9%</text>
+<use href="#logo-anthropic" x="386.0" y="404" width="22" height="22"/>
+<text transform="translate(402.0,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Opus 4.8</tspan><tspan font-size="12" fill="#7a7972">  (high, Claude Code)</tspan></text>
+<path d="M430.6,392 V188.0 Q430.6,185.0 433.6,185.0 H463.9 Q466.9,185.0 466.9,188.0 V392 Z" fill="#1d1d1b"/>
+<text x="448.8" y="176.0" text-anchor="middle" font-size="12.5" fill="#262624">78.4%</text>
+<use href="#logo-openai" x="437.8" y="404" width="22" height="22"/>
+<text transform="translate(453.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.6 Terra</tspan><tspan font-size="12" fill="#7a7972">  (max, Codex)</tspan></text>
+<path d="M482.4,392 V193.8 Q482.4,190.8 485.4,190.8 H515.7 Q518.7,190.8 518.7,193.8 V392 Z" fill="#1d1d1b"/>
+<text x="500.5" y="181.8" text-anchor="middle" font-size="12.5" fill="#262624">76.2%</text>
+<use href="#logo-openai" x="489.5" y="404" width="22" height="22"/>
+<text transform="translate(505.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.6 Sol</tspan><tspan font-size="12" fill="#7a7972">  (max, Codex)</tspan></text>
+<path d="M534.2,392 V193.8 Q534.2,190.8 537.2,190.8 H567.4 Q570.4,190.8 570.4,193.8 V392 Z" fill="#1877f2"/>
+<text x="552.3" y="181.8" text-anchor="middle" font-size="12.5" fill="#262624">76.2%</text>
+<use href="#logo-meta" x="541.3" y="404" width="22" height="22"/>
+<text transform="translate(557.3,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Muse Spark 1.1</tspan><tspan font-size="12" fill="#7a7972">  (xhigh, mini-SWE-agent)</tspan></text>
+<path d="M586.0,392 V195.2 Q586.0,192.2 589.0,192.2 H619.2 Q622.2,192.2 622.2,195.2 V392 Z" fill="#1d1d1b"/>
+<text x="604.1" y="183.2" text-anchor="middle" font-size="12.5" fill="#262624">75.7%</text>
+<use href="#logo-openai" x="593.1" y="404" width="22" height="22"/>
+<text transform="translate(609.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GPT-5.6 Luna</tspan><tspan font-size="12" fill="#7a7972">  (max, Codex)</tspan></text>
+<path d="M637.7,392 V198.1 Q637.7,195.1 640.7,195.1 H671.0 Q674.0,195.1 674.0,198.1 V392 Z" fill="#c8775b"/>
+<text x="655.9" y="186.1" text-anchor="middle" font-size="12.5" fill="#262624">74.6%</text>
+<use href="#logo-anthropic" x="644.9" y="404" width="22" height="22"/>
+<text transform="translate(660.9,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Sonnet 5</tspan><tspan font-size="12" fill="#7a7972">  (high, Claude Code)</tspan></text>
+<path d="M689.5,392 V199.9 Q689.5,196.9 692.5,196.9 H722.8 Q725.8,196.9 725.8,199.9 V392 Z" fill="#34a853"/>
+<text x="707.7" y="187.9" text-anchor="middle" font-size="12.5" fill="#262624">73.9%</text>
+<use href="#logo-google" x="696.7" y="404" width="22" height="22"/>
+<text transform="translate(712.7,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Gemini 3 Pro</tspan><tspan font-size="12" fill="#7a7972">  (high, Terminus 2)</tspan></text>
+<rect x="734.5" y="94" width="49.8" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
+<path d="M741.3,392 V201.4 Q741.3,198.4 744.3,198.4 H774.6 Q777.6,198.4 777.6,201.4 V392 Z" fill="#25d366"/>
+<text x="759.4" y="189.4" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">73.3%</text>
+<use href="#logo-whatsapp" x="748.4" y="404" width="22" height="22"/>
+<text transform="translate(764.4,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Muse agent, reasoning off</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 11/15</tspan></text>
+<rect x="786.3" y="94" width="49.8" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
+<path d="M793.1,392 V206.4 Q793.1,203.4 796.1,203.4 H826.3 Q829.3,203.4 829.3,206.4 V392 Z" fill="#25d366"/>
+<text x="811.2" y="194.4" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">71.4%</text>
+<use href="#logo-whatsapp" x="800.2" y="404" width="22" height="22"/>
+<text transform="translate(816.2,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Meta AI CLIPPY</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 15/21</tspan></text>
+<path d="M844.9,392 V213.1 Q844.9,210.1 847.9,210.1 H878.1 Q881.1,210.1 881.1,213.1 V392 Z" fill="#c8775b"/>
+<text x="863.0" y="201.1" text-anchor="middle" font-size="12.5" fill="#262624">68.9%</text>
+<use href="#logo-anthropic" x="852.0" y="404" width="22" height="22"/>
+<text transform="translate(868.0,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Claude Opus 4.7</tspan><tspan font-size="12" fill="#7a7972">  (max, Claude Code)</tspan></text>
+<path d="M896.6,392 V221.3 Q896.6,218.3 899.6,218.3 H929.9 Q932.9,218.3 932.9,221.3 V392 Z" fill="#34a853"/>
+<text x="914.8" y="209.3" text-anchor="middle" font-size="12.5" fill="#262624">65.8%</text>
+<use href="#logo-google" x="903.8" y="404" width="22" height="22"/>
+<text transform="translate(919.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>Gemini 3.1 Pro</tspan><tspan font-size="12" fill="#7a7972">  (high, Gemini CLI)</tspan></text>
+<rect x="941.7" y="94" width="49.8" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
+<path d="M948.4,392 V230.0 Q948.4,227.0 951.4,227.0 H981.7 Q984.7,227.0 984.7,230.0 V392 Z" fill="#25d366"/>
+<text x="966.6" y="218.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">62.5%</text>
+<use href="#logo-whatsapp" x="955.6" y="404" width="22" height="22"/>
+<text transform="translate(971.6,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Muse agent, reasoning on</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 15/24</tspan></text>
+<path d="M1000.2,392 V240.0 Q1000.2,237.0 1003.2,237.0 H1033.5 Q1036.5,237.0 1036.5,240.0 V392 Z" fill="#2f5fe0"/>
+<text x="1018.3" y="228.0" text-anchor="middle" font-size="12.5" fill="#262624">58.7%</text>
+<use href="#logo-zai" x="1007.3" y="404" width="22" height="22"/>
+<text transform="translate(1023.3,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan>GLM-5.1</tspan><tspan font-size="12" fill="#7a7972">  (max, Claude Code)</tspan></text>
+<rect x="1045.2" y="94" width="49.8" height="336" rx="8" fill="#25d366" fill-opacity="0.1"/>
+<path d="M1052.0,392 V357.3 Q1052.0,354.3 1055.0,354.3 H1085.2 Q1088.2,354.3 1088.2,357.3 V392 Z" fill="#25d366"/>
+<text x="1070.1" y="345.3" text-anchor="middle" font-size="12.5" font-weight="700" fill="#262624">14.3%</text>
+<use href="#logo-whatsapp" x="1059.1" y="404" width="22" height="22"/>
+<text transform="translate(1075.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#262624"><tspan font-weight="700">Meta AI Llama</tspan><tspan font-size="12" fill="#7a7972">  via WhatsApp, 4/28</tspan></text>
+<line x1="156" y1="392" x2="1096" y2="392" stroke="#d4d3cd"/>
 <use href="#logo-whatsapp" x="704" y="38" width="22" height="22"/><text x="1096" y="55" text-anchor="end" font-size="15" fill="#262624">This work: Meta AI in WhatsApp, driving Claude Code</text>
 </g>
 </svg>

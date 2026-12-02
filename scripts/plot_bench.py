@@ -49,9 +49,9 @@ THEMES = {
     'dark': dict(card='#151514', title='#f2f1ec', ink='#e4e3dc', note='#9a998f', grid='#3a3a36', mode=2),
 }
 # Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
-SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent': 'Muse agent', 'muse-agent-nocaps': 'Muse agent, no reasoning flag',
+SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
          'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
-ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse agent', 'muse-agent-nocaps': 'Muse agent, no reasoning flag', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
+ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 # Meta turned Muse into an agent at about 12:11-12:15 EST on December 1 (HANDOFF): its
 # runs after that are a different backend and are reported as their own arm.
 MUSE_CHANGE = '2026-12-01T17:10:56'  # after MUSE's last ordinary session (build-pmars ended 17:10:55Z); regex-log, started 17:10:58Z, got the first sandbox answer
@@ -109,7 +109,7 @@ TITLES = {'swe': 'SWE-bench Verified: Score', 'tb': 'Terminal-Bench 2.1: Score',
 
 def refresh():
     keep = ('arm', 'bench', 'task', 'job', 'reward', 'exception', 'seconds', 'gateway_src', 'runner_revision',
-            'claude_version', 'backends', 'started_at', 'finished_at')
+            'claude_version', 'backends', 'started_at', 'finished_at', 'caps')
     rows = [json.loads(line) for line in (EV / 'bench/jobs/results.jsonl').read_text().splitlines() if line.strip()]
     for r in rows:
         # Infrastructure, not the model, ended the attempt: the WhatsApp request timed out (the 504s
@@ -127,7 +127,7 @@ def refresh():
                         continue
                     if o.get('type') == 'result':
                         final = str(o.get('result') or '')
-        r['gateway_error'] = bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
+        r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z32_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
                                            r'WhatsApp Meta AI could not generate a response|Unsupported content type: image)'
                                            r'|Connection dropped)', final))
         # Failed before Claude Code first called the model: harbor's agent-setup
@@ -149,6 +149,10 @@ def refresh():
     print('refreshed', len(rows), 'benchmark jobs and', len(out), 'BugsJS attempts')
 
 
+
+# Before z32 the gateway refused request bodies over 1 MB with a 413, which Claude Code reads as "media too
+# large": compaction failed and the session ended "Prompt is too long". Those runs are void; later ones count.
+Z32_LIVE = '2026-12-02T09:30:00Z'
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
 CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into the chat mid-task (HANDOFF, December 1)
@@ -181,10 +185,10 @@ def ours(bench):
         if r['bench'] != bench:
             continue
         if r['arm'] == 'muse' and (r.get('started_at') or '') >= MUSE_CHANGE:
-            r = {**r, 'arm': 'muse-agent'}
-        # The reasoning-capability experiment (label nocaps) is an arm of its own, not a rerun.
-        if r['job'].endswith('-nocaps'):
-            r = {**r, 'arm': 'muse-agent-nocaps'}
+            # Two arms (Kevin, December 2: "do one with reasoning on and one with reasoning off! report both
+            # in the figures"), by what the gateway declared for the run: caps "none" is reasoning off; the
+            # default capabilities (recorded as null, or not recorded before z28) include the reasoning one.
+            r = {**r, 'arm': 'muse-agent-off' if r.get('caps') == 'none' else 'muse-agent-on'}
         if void(r):
             continue
         first.setdefault((r['arm'], r['task']), r)
@@ -221,9 +225,7 @@ def symbols(orgs, t):
 def chart(bench, t):
     bars = [dict(name=m, detail=d, value=v, org=o, ours=False) for m, d, v, o, _ in PUBLISHED[bench]]
     for arm, (k, n) in ours(bench).items():
-        # The reasoning-flag A/B arm covers one block and is reported in the text: beside the
-        # all-blocks MUSE bar it would suggest a comparison the data does not support.
-        if n >= MIN_N and arm != 'muse-agent-nocaps':
+        if n >= MIN_N:
             bars.append(dict(name=SHORT[arm],
                              detail=f'via WhatsApp, {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
     bars.sort(key=lambda b: (-b['value'], b['ours']))
