@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { readFile, realpath } from 'node:fs/promises';
+import { existsSync, openSync } from 'node:fs';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { stateDir } from './server.mjs';
+import { fileURLToPath } from 'node:url';
+import { stateDir, BOTS } from './server.mjs';
+import QRCode from 'qrcode';
 import { compact, coding, parseHarnessArgs } from './prompts.mjs';
 import { loadProjectContext } from './project-context.mjs';
 const harness = parseHarnessArgs(process.argv.slice(2));
@@ -18,12 +20,52 @@ if (!editFiles.length && process.env.WA_EDIT_RANGES) {
   throw new Error('WA_EDIT_RANGES requires WA_EDIT_FILE or WA_EDIT_FILES.');
 }
 
-const token = await readFile(path.join(stateDir,'gateway-token'),'utf8').then(x=>x.trim()).catch(()=>{console.error('Start the gateway with npm start, then pair WhatsApp first.');process.exit(1);});
-const base=`http://127.0.0.1:${Number(process.env.WA_PORT??8787)}`;
-let health;
-try {const r=await fetch(base+'/health',{headers:{'x-api-key':token},signal:AbortSignal.timeout(3000)});if(!r.ok)throw new Error(`HTTP ${r.status}`);health=await r.json();}
-catch(e){console.error(`Gateway unavailable: ${e.message}. Start npm start first.`);process.exit(1);}
-if(!health.ready){console.error(`WhatsApp not ready: ${health.status}`);process.exit(1);}
+// --bot clippy|muse|llama picks the Meta AI bot (the gateway serves each on its own port).
+const botArg = harness.args.findIndex(arg => arg === '--bot' || arg.startsWith('--bot='));
+const bot = botArg < 0 ? 'clippy' : harness.args[botArg].includes('=') ? harness.args[botArg].split('=')[1] : harness.args[botArg + 1];
+if (botArg >= 0) harness.args.splice(botArg, harness.args[botArg].includes('=') ? 1 : 2);
+if (!(bot in BOTS)) { console.error(`--bot must be one of ${Object.keys(BOTS).join(', ')}.`); process.exit(1); }
+const base=`http://127.0.0.1:${Number(process.env.WA_PORT??8787) + BOTS[bot]}`;
+const health = await gatewayReady();
+
+// The gateway, started in the background on first use (log in the state directory). The first
+// start links WhatsApp: the pairing QR is shown here, and the token appears once the gateway runs.
+async function gatewayReady() {
+  const tokenFile = path.join(stateDir, 'gateway-token');
+  const probe = async () => {
+    const token = await readFile(tokenFile, 'utf8').then(x => x.trim()).catch(() => null);
+    if (!token) return {};
+    try {
+      const r = await fetch(base + '/health', {headers: {'x-api-key': token}, signal: AbortSignal.timeout(3000)});
+      return r.ok ? {token, health: await r.json()} : {token};
+    } catch { return {token}; }
+  };
+  let state = await probe();
+  if (!state.health) {
+    const log = path.join(stateDir, 'gateway.log');
+    await mkdir(stateDir, {recursive: true, mode: 0o700});
+    const out = openSync(log, 'a', 0o600);
+    spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {detached: true, stdio: ['ignore', out, out], env: process.env}).unref();
+    console.error(`whatsapp-code: started the WhatsApp gateway in the background (log: ${log}).`);
+  }
+  let shown = '';
+  for (let i = 0; i < 600; i++) {
+    state = await probe();
+    const h = state.health;
+    if (h?.ready) return {...h, token: state.token};
+    if (h?.pairing && h.pairing !== shown) {
+      shown = h.pairing;
+      console.error('\nLink WhatsApp: on your phone open WhatsApp → Settings → Linked devices → Link a device, and scan this code.\n' +
+        await QRCode.toString(h.pairing, {type: 'terminal', small: true}));
+    }
+    if (h && !h.ready && !h.pairing && !/connecting|reconnecting|pairing success/.test(h.status ?? '') && i > 20) {
+      console.error(`WhatsApp not ready: ${h.status}`); process.exit(1);
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  console.error('The WhatsApp gateway did not become ready within 5 minutes; see its log in ' + stateDir + '.'); process.exit(1);
+}
+const token = health.token;
 const env={...process.env};
 // Start an independent session: drop provider settings and any parent Claude
 // Code session linkage. An inherited child-session marker turns off transcript
@@ -36,7 +78,8 @@ Object.assign(env,{
  ANTHROPIC_BASE_URL:base, ANTHROPIC_AUTH_TOKEN:token,
  ANTHROPIC_MODEL:'meta-ai-whatsapp',ANTHROPIC_DEFAULT_OPUS_MODEL:'meta-ai-whatsapp',ANTHROPIC_DEFAULT_SONNET_MODEL:'meta-ai-whatsapp',ANTHROPIC_DEFAULT_HAIKU_MODEL:'meta-ai-whatsapp',
  CLAUDE_CODE_SUBAGENT_MODEL:'meta-ai-whatsapp',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
- MAX_THINKING_TOKENS:'0',CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:'1',API_TIMEOUT_MS:'150000',CLAUDE_CODE_MAX_RETRIES:'0'
+ MAX_THINKING_TOKENS:'0',CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:'1',API_TIMEOUT_MS:'600000',CLAUDE_CODE_MAX_RETRIES:'0',
+ CLAUDE_CODE_DISABLE_CLAUDE_MDS:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'
 });
 const headers = [];
 if (editFiles.length) {
@@ -71,11 +114,17 @@ const inGit = background && !ownWorktree && process.env.WA_BG_WORKTREE !== '0' &
   spawnSync('git', ['rev-parse', '--is-inside-work-tree'], {encoding: 'utf8'}).stdout?.trim() === 'true';
 const gitRoot = inGit ? spawnSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).stdout.trim() : '';
 const linked = inGit ? ['node_modules'].filter(name => existsSync(path.join(gitRoot, name))) : [];
-const args=[editFiles.length ? '--bare' : '--safe-mode','--setting-sources','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
+// Isolation from the person's own Claude Code setup: no settings files (hooks, plugins, permissions),
+// no MCP servers, no skills or custom commands, no CLAUDE.md or auto memory (env below). Safe mode did
+// the same but also turns off the status line this launcher sets; fixed-file mode keeps --bare.
+const args=[...(editFiles.length ? ['--bare'] : ['--disable-slash-commands']),'--setting-sources','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
  '--settings', JSON.stringify({
    attribution: {commit: '', pr: '', sessionUrl: false},
    includeGitInstructions: false,
    awaySummaryEnabled: false,
+   // whatsapp-code's status line: which Meta AI bot answers and whether WhatsApp is connected.
+   // An explicit --settings statusLine still runs in safe mode, where plugin hooks do not.
+   statusLine: {type: 'command', command: 'node ' + JSON.stringify(fileURLToPath(new URL('./statusline.mjs', import.meta.url))), padding: 0},
    ...(linked.length ? {worktree: {symlinkDirectories: linked}} : {})
  }),
  ...(inGit ? ['--worktree'] : []),

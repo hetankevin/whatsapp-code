@@ -52,7 +52,7 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
       if (a.length !== b.length || !timingSafeEqual(a,b)) throw new GatewayError('Invalid local gateway credential.',401);
       const url = new URL(req.url,'http://127.0.0.1');
       if (req.method === 'HEAD' && url.pathname === '/api/hello') {res.writeHead(200); return res.end();}
-      if (req.method === 'GET' && url.pathname === '/health') return sendJSON(200,{ready:backend.ready,status:backend.status,bot:backend.bot,backend:backend.backendStatus,standardUntil:backend.standardUntil>Date.now()?new Date(backend.standardUntil).toISOString():null});
+      if (req.method === 'GET' && url.pathname === '/health') return sendJSON(200,{ready:backend.ready,status:backend.status,bot:backend.bot,caps:backend.caps??process.env.WA_BOT_CAPS??null,...(backend.pairingCode?{pairing:backend.pairingCode}:{}),backend:backend.backendStatus,standardUntil:backend.standardUntil>Date.now()?new Date(backend.standardUntil).toISOString():null});
       if (req.method === 'GET' && url.pathname === '/v1/models') return sendJSON(200,{data:[{id:'meta-ai-whatsapp',type:'model',display_name:'Meta AI via WhatsApp (experimental)',created_at:'2026-11-09T00:00:00Z'}],has_more:false,first_id:'meta-ai-whatsapp',last_id:'meta-ai-whatsapp'});
       if (req.method !== 'POST' || url.pathname !== '/v1/messages') throw new GatewayError('Unknown endpoint.',404);
       if (!String(req.headers['content-type']??'').startsWith('application/json')) throw new GatewayError('Expected application/json.',415);
@@ -179,16 +179,38 @@ export async function getToken() {
   catch(e) {if(e.code==='EEXIST') return (await readFile(file,'utf8')).trim();throw e;}
 }
 
+// The bots a gateway serves when none is configured: Meta AI on the base port (its CLIPPY
+// backend, falling back to the standard Llama backend while CLIPPY rests), Muse one port up
+// (when the account has it), and Meta AI's Llama backend alone two up. One WhatsApp connection
+// serves them all; the launcher's --bot picks the port. WA_BOT_JID keeps a single bot.
+export const BOTS = {clippy: 0, muse: 1, llama: 2};
+export function defaultBots(port) {
+  const log = name => process.env.WA_REPLY_LOG ? process.env.WA_REPLY_LOG.replace(/(\.jsonl)?$/, `-${name}$1`) : undefined;
+  return [
+    {port: port + BOTS.clippy, bot: '867051314767696@bot', replyLog: log('meta-ai')},
+    {port: port + BOTS.muse, bot: '1807055946647697@bot', replyLog: log('muse'), optional: true},
+    {port: port + BOTS.llama, bot: '867051314767696@bot', caps: 'none', replyLog: log('llama')}
+  ];
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.umask(0o077);
-  const {WhatsApp}=await import('./whatsapp.mjs');
+  const {WhatsApp,SharedTransport}=await import('./whatsapp.mjs');
   const token=await getToken();
-  const port=Number(process.env.WA_PORT??8787);
-  const backend=new WhatsApp({root,stateDir});
   const snapshotContext = process.env.WA_SNAPSHOT_CONTEXT === '1';
-  const server=createGateway({backend,token,snapshotContext,rawPrompts:process.env.WA_EXPERIMENT_RAW==='1',reasoningCue:process.env.WA_REASONING_CUE==='1',reviewAfterPass:process.env.WA_REVIEW_AFTER_PASS==='1',fewShot:process.env.WA_FEWSHOT==='1'});
-  server.requestTimeout=150000;
-  server.on('error',async e=>{console.error(e.message);await backend.close();process.exit(1);});
-  server.listen(port,'127.0.0.1',()=>console.error(`whatsapp-code listening on http://127.0.0.1:${port}`));
-  for(const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{server.close();server.closeAllConnections();await backend.close();process.exit(0);});
+  const options={token,snapshotContext,rawPrompts:process.env.WA_EXPERIMENT_RAW==='1',reasoningCue:process.env.WA_REASONING_CUE==='1',reviewAfterPass:process.env.WA_REVIEW_AFTER_PASS==='1',fewShot:process.env.WA_FEWSHOT==='1'};
+  // Z30: WA_BOTS (JSON: [{port, bot, caps?, replyLog?}, ...]) serves several bot chats over
+  // one WhatsApp connection, one port each; one request at a time per port.
+  const bots=process.env.WA_BOTS?JSON.parse(process.env.WA_BOTS):process.env.WA_BOT_JID?null:defaultBots(Number(process.env.WA_PORT??8787));
+  const transport=bots?new SharedTransport({root,stateDir,bots:bots.map(b=>b.bot)}):null;
+  const gateways=(bots??[{port:Number(process.env.WA_PORT??8787)}]).map(b=>{
+    const backend=transport?new WhatsApp({root,stateDir,transport,target:b.bot,caps:b.caps,replyLog:b.replyLog}):new WhatsApp({root,stateDir});
+    const server=createGateway({backend,...options});
+    // Z26: Muse's agent can work for several minutes before it answers.
+    server.requestTimeout=600000;
+    server.on('error',async e=>{console.error(e.message);await backend.close();process.exit(1);});
+    server.listen(b.port,'127.0.0.1',()=>console.error(`whatsapp-code listening on http://127.0.0.1:${b.port}`+(b.bot?` (${b.bot}${b.caps?', caps '+b.caps:''})`:'')));
+    return {server,backend};
+  });
+  for(const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{for(const {server,backend} of gateways){server.close();server.closeAllConnections();await backend.close();}process.exit(0);});
 }

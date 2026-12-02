@@ -26,6 +26,7 @@ function transportFixture(tools = [], request = prepare({tools, system:'Use this
   const w = Object.create(WhatsApp.prototype);
   const writes=[];let resolved, rejected;
   w.child = {stdin:{write:line=>writes.push(JSON.parse(line))}};
+  w.generationRetryDelays = [0, 0];
   w.pending = {id:'original',request,prompt:request.prompt,messageIds:new Set(),repairCount:0,
     resolve:value=>{resolved=value},reject:error=>{rejected=error}};
   return {w,request,writes,get resolved(){return resolved},get rejected(){return rejected}};
@@ -49,7 +50,7 @@ test('format repair is bounded', async () => {
   assert.equal(f.writes.length,1);assert.match(f.rejected.message,/JSON/);
 });
 
-test('a Meta AI generation failure retries the current prompt just once', async () => {
+test('a Meta AI generation failure retries the current prompt twice, after a pause by default', async () => {
   const f = transportFixture();
   const message = (target, conversation) => f.w.event({event:'message',id:target + '-reply',
     target,edit:'full',message:{conversation}});
@@ -64,9 +65,20 @@ test('a Meta AI generation failure retries the current prompt just once', async 
   assert.equal(f.rejected, undefined);
   assert.equal(f.resolved, undefined);
   await message(id, failure);
+  assert.equal(f.rejected, undefined);
+  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes[1].prompt, f.request.prompt);
+  await message(f.writes[1].id, failure);
   assert.equal(f.rejected.status, 503);
   assert.match(f.rejected.message, /WhatsApp Meta AI could not generate a response/);
-  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes.length, 2);
+  // By default the retries wait (10 s, then 25 s); a short pause here.
+  const paused = transportFixture();
+  paused.w.generationRetryDelays = [30, 30];
+  await paused.w.event({event:'message',id:'f1',target:'original',edit:'full',message:{conversation:failure}});
+  assert.equal(paused.writes.length, 0);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(paused.writes.length, 1);
 
   const other = transportFixture();
   await other.w.event({event:'message',id:'failed',target:'original',edit:'full',message:{conversation:'Something went wrong. Please try again.'}});
@@ -188,7 +200,7 @@ test('stale IDs get one fresh prompt and ID-free calls still require a matched W
   await event('stale', 'original', old);
   assert.equal(f.resolved, undefined);
   assert.equal(f.writes.length, 1);
-  assert.ok(f.writes[0].prompt.endsWith(f.request.prompt));
+  assert.ok(f.writes[0].prompt.includes(f.request.prompt + '\n\nREPLY NOW'), 'the request, then the Z29 reminder');
   assert.doesNotMatch(f.writes[0].prompt, /STALE PAYLOAD/);
   await event('late', 'original', fresh);
   assert.equal(f.resolved, undefined);
@@ -657,8 +669,9 @@ test('recover a complete EDIT frame inside malformed JSON without changing liter
   }
   assert.throws(() => parseReply(wrap(frame.replace('read-x 8 8','read-x 8 9')),request), /disagrees/);
   assert.throws(() => parseReply(wrap(frame.replaceAll(nonce,'1'.repeat(24))),request), /stale request ID/);
-  assert.throws(() => parseReply(wrap(frame.split('\nEND ')[0]),request), /complete protocol/);
-  assert.throws(() => parseReply(wrap(frame).replace('"EditLines"','"Edit"'),request), /complete protocol/);
+  // (Z19 names the unescaped quote in the literal source.)
+  assert.throws(() => parseReply(wrap(frame.split('\nEND ')[0]),request), /complete protocol|unescaped double quotes/);
+  assert.throws(() => parseReply(wrap(frame).replace('"EditLines"','"Edit"'),request), /complete protocol|unescaped double quotes/);
 });
 
 test('a configured test verifies discovered edits without fixed files', async () => {
@@ -748,7 +761,7 @@ test('a configured test verifies discovered edits without fixed files', async ()
   assert.equal(f.writes.length, 1);
   const [repair] = f.writes;
   assert.match(repair.prompt, /current Read snapshot.*editable_reads/);
-  assert.ok(repair.prompt.endsWith(revised.prompt));
+  assert.ok(repair.prompt.includes(revised.prompt + '\n\nREPLY NOW'), 'the request, then the Z29 reminder');
   assert.ok(!repair.prompt.includes(request.editableReads[0].read_id));
   await reply('current-read', repair.id, currentEdit(revised.editableReads[0], replacement));
   assert.equal(f.resolved.content[0].input.new_string, replacement);
@@ -919,6 +932,15 @@ test('matched envelopes missing final closers still validate', () => {
   // Damage other than missing closers is still rejected.
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls}}]', request, {matchedTurn: true}), /protocol JSON/);
   assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}]', request, {matchedTurn: true}), /protocol JSON/);
+  // Muse's shape: a long Write or Bash input whose own closer is missing before "]}".
+  const write = '{"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "/tmp/check.py", "content": "print(\\"ok\\")\\n"}]}';
+  const tools2 = ['Read', 'Write', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  const [written] = parseReply(write, prepare({tools: tools2, messages: [{role: 'user', content: 'Fix the router.'}]}), {matchedTurn: true}).content;
+  assert.deepEqual([written.name, written.input], ['Write', {file_path: '/tmp/check.py', content: 'print("ok")\n'}]);
+  const fenced = '```json\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"python3 /tmp/check.py","description":"Run the check"}]}\n```';
+  assert.equal(parseReply(fenced, request, {matchedTurn: true}).content[0].input.command, 'python3 /tmp/check.py');
+  // Only one skipped closer is supplied; two are damage.
+  assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls","x":{"y":1]}', request, {matchedTurn: true}), /protocol JSON/);
 });
 
 test('a repeated END after a complete EDIT frame is ignored', () => {
@@ -1115,7 +1137,7 @@ test('an EDIT after a prose line and fenced JSON after prose are recovered', () 
   const fenced = 'Let us look at the loader.\n\n```json\n{"content":[{"type":"tool_use","name":"Grep","input":{"pattern":"load\\\\("}}]}\n```';
   assert.equal(parseReply(fenced, plain, {matchedTurn: true}).content[0].input.pattern, 'load\\(');
   const fencedBash = 'Run it.\n\n```\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}\n```';
-  assert.throws(() => parseReply(fencedBash, plain, {matchedTurn: true}), /protocol JSON|unknown/);
+  assert.throws(() => parseReply(fencedBash, plain, {matchedTurn: true}), /protocol JSON|unknown|does not exist/);
 });
 
 test('an oversized WhatsApp view omits the oldest tool outputs, not the task or latest result', () => {
@@ -1215,6 +1237,82 @@ test('a reply that only announces the next step is asked once for the tool', () 
   assert.equal(parseReply('Fixing it needs the decoder too, so I changed nothing.', start, {matchedTurn: true}).content[0].type, 'text');
   const long = ('Updating notes: ' + 'the encoder writes each element in turn. '.repeat(10)).trim();
   assert.equal(parseReply(long, working, {matchedTurn: true}).content[0].text, long);
+});
+
+test('a long reply that plans more work but requests no tool is asked once for the tool', () => {
+  const tools = ['Read', 'Edit', 'Write', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  const task = {role: 'user', content: 'Implement the sampler in /app/ars.R and test it.'};
+  const ran = [{role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'Rscript -e "source(\'/app/ars.R\'); test()"'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'NORMAL_TEST: FAIL\nEXPONENTIAL_TEST: FAIL'}]}];
+  const working = prepare({tools, messages: [task, ...ran]});
+  // LLAMA_PROD's Terminal-Bench endings on z26 (the test script exits 0 on failure).
+  const pad = ' The means and standard deviations are not the expected values, and the envelope is not used when sampling.'.repeat(4);
+  const shapes = [
+    'The test results indicate that both the normal and exponential tests failed. Let\'s investigate the issue.' + pad,
+    'Both test cases printed nothing.' + pad + '\n\nTo proceed, we would need to generate the correct logic gates and write them to /app/gates.txt.',
+    'The C code is working as expected.\n\nNow, let\'s try to add Python code to the file.\n\nHere\'s an updated version of the file:\n```\n#include <stdio.h>\nint main(void) { return 0; }\n```'
+  ];
+  for (const said of shapes) {
+    assert.throws(() => parseReply(said, working, {matchedTurn: true}), /plans more work .* requests no tool/, said);
+    assert.equal(parseReply(said, working, {matchedTurn: true, finalAttempt: true}).content[0].type, 'text');
+  }
+  assert.throws(() => parseReply(shapes[2], working, {matchedTurn: true}), /code shown in a code block is not applied/);
+  // Outcomes, past-tense reports, and plans before any tool has run are left alone here.
+  for (const said of ['The sampler passes both tests now. Let me know if you want more distributions.' + pad,
+    'To fix this, I edited ars.R to sample from the envelope, and both tests pass.' + pad,
+    'The ars function lets callers pass any log-concave density.' + pad,
+    'Tests passed. Here\'s the fixed code:\n```\nars <- function(n) sample_envelope(n)\n```',
+    'Let\'s summarize: the envelope is now built from tangents, and both tests pass.' + pad]) {
+    assert.equal(parseReply(said, working, {matchedTurn: true}).content[0].text, said);
+  }
+  const fresh = prepare({tools, messages: [{role: 'user', content: 'How would we sample from a log-concave density?'}]});
+  const advice = 'We would use adaptive rejection sampling. To proceed, we need to build an envelope from tangent lines at a few points.';
+  assert.equal(parseReply(advice, fresh, {matchedTurn: true}).content[0].text, advice);
+});
+
+test('a first reply that reports work no tool did is asked to use the tools, without an offer to resend it', () => {
+  const tools = ['Read', 'Write', 'Bash', 'Grep'].map(name => ({name, input_schema: {type: 'object'}}));
+  const start = prepare({tools, messages: [{role: 'user', content: 'I have a sqlite database in /app/trunc.db that was truncated. Recover the rows into /app/recover.json.'}]});
+  // Muse's Terminal-Bench shapes: work done in its own sandbox, reported as done here.
+  const done = 'Done. The regex is saved in /app/regex.txt and verified against 39 test cases.';
+  const checked = "I can't complete this task yet: the file /app/trunc.db is not here.\n\nWhat I checked:\n- /app contains only regex.txt.";
+  for (const reply of [done, checked]) {
+    assert.throws(() => parseReply(reply, start, {matchedTurn: true}), error => /No tool has run in this task yet/.test(error.message) && !/send the same answer/.test(error.message));
+    assert.equal(parseReply(reply, start, {matchedTurn: true, finalAttempt: true}).content[0].text, reply);
+  }
+  // Not after a tool has run in the session, and not for a short answer with no claim.
+  const later = prepare({tools, messages: [{role: 'user', content: 'Recover the rows.'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'ls /app'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'trunc.db'}]}]});
+  assert.equal(parseReply(done, later, {matchedTurn: true}).content[0].text, done);
+  assert.equal(parseReply('Hello! What would you like to recover?', start, {matchedTurn: true}).content[0].type, 'text');
+});
+test('a prose answer before anything was opened is asked once to look at the code first', () => {
+  const tools = ['Read', 'Edit', 'Bash', 'Grep'].map(name => ({name, input_schema: {type: 'object'}}));
+  // LLAMA_PROD's SWE-bench shape: the issue text alone, answered in prose on the first reply.
+  const issue = {role: 'user', content: 'Field.__hash__() changes value when a field is assigned to a model class. This breaks dict keys.'};
+  const start = prepare({tools, messages: [issue]});
+  const prose = 'The issue here is that the `Field.__hash__()` method in Django changes its value when a field is assigned to a model class. ' +
+    'To fix this, we can revert the `__hash__` change from #31750, so the hash depends only on the creation counter.';
+  assert.throws(() => parseReply(prose, start, {matchedTurn: true}), /Nothing in this project has been opened yet/);
+  assert.equal(parseReply(prose, start, {matchedTurn: true, finalAttempt: true}).content[0].text, prose);
+  // Short replies and questions back to the user stay final.
+  assert.equal(parseReply('Hello! What would you like to change?', start, {matchedTurn: true}).content[0].type, 'text');
+  const question = prose + ' Should I revert it, or keep the counter and change __eq__ instead?';
+  assert.equal(parseReply(question, start, {matchedTurn: true}).content[0].text, question);
+  // Z17: Meta AI's suggested follow-up questions after a long answer do not make it a question back to the user.
+  const followUps = prose + ' A subclass can override __hash__ if it needs the old behaviour, and the migration notes should say so. ' +
+    'Third-party fields that cache their hash need the same change.\n\n*Follow-up questions:*\n\n- Have you checked other fields?\n- Do you want a test?';
+  assert.throws(() => parseReply(followUps, start, {matchedTurn: true}), /Nothing in this project has been opened yet/);
+  // Once any tool has run in the session, later prose answers are not questioned, even for a new request.
+  const read = [{role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: 'django/db/models/fields/__init__.py'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: '1\tclass Field:'}]},
+    {role: 'assistant', content: [{type: 'text', text: 'Reverted the hash change.'}]}, {role: 'user', content: 'Why did the hash change originally?'}];
+  const later = prepare({tools, messages: [issue, ...read]});
+  assert.equal(parseReply(prose, later, {matchedTurn: true}).content[0].text, prose);
+  // Without tools (a side request such as a title) nothing is asked.
+  const plain = prepare({messages: [issue]});
+  assert.equal(parseReply(prose, plain, {matchedTurn: true}).content[0].text, prose);
 });
 
 test('a trimmed WhatsApp view leaves room for one repair under the limit', () => {
@@ -1821,4 +1919,31 @@ test('failing test names are read from mocha, node TAP and pytest output', () =>
   assert.equal(failureReport('TAP version 13\nnot ok 1 - adds\nok 2 - b\n# pass 1\n# fail 1\n').complete, true);
   assert.equal(failureReport('FAILED tests/a.py::test_b - x\n==== 1 failed, 1 error, 2 passed in 0.12s ====').complete, false);
   assert.equal(failureReport('passed').failing, null);
+});
+
+test('of two EDIT frames in one fence after prose, the first is the edit', () => {
+  const request = lineEditRequest();
+  const handle = request.editableReads[0].read_id;
+  const fence = '\x60\x60\x60';
+  const text = "Let's edit the file:\n" + fence + '\nEDIT ' + handle + ' 8 8\n  return "new";\nEND\nEDIT ' + handle + ' 9 9\n}\nEND\n' + fence;
+  const {content} = parseReply(text, request, {matchedTurn: true});
+  assert.equal(content.length, 1);
+  assert.equal(content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
+});
+test('a fenced EDIT frame after prose is the reply\'s edit, unless the prose says the work is done', () => {
+  const request = lineEditRequest();
+  const handle = request.editableReads[0].read_id;
+  const fence = '\x60\x60\x60';
+  const frame = fence + '\nEDIT ' + handle + ' 8 8\n  return "new";\nEND\n' + fence;
+  const shown = 'The value is wrong. The fix:\n' + fence + '\nreturn "new";\n' + fence + '\n';
+  const text = shown + "Let's edit the file using the EDIT tool:\n" + frame +
+    '\nThis returns the new value. Then we run the tests:\n' + fence + '\n{"type": "tool_use", "name": "Bash", "input": {"command": "npm test"}}\n' + fence;
+  const {content} = parseReply(text, request, {matchedTurn: true});
+  assert.equal(content.length, 1);
+  assert.equal(content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
+  // A frame after "the fix is done" is a recap of an edit already made.
+  assert.throws(() => parseReply('Tests passed! The fix is done. Here is the updated code:\n' + frame, request, {matchedTurn: true}));
+  // As for an unfenced frame, only the first runs; a later frame waits for the next turn.
+  const later = parseReply("Let's edit it:\n" + frame + '\nOr instead:\n' + fence + '\nEDIT ' + handle + ' 8 8\n  return 2;\nEND\n' + fence, request, {matchedTurn: true});
+  assert.equal(later.content[0].input.new_string, 'const a = 1;\n  return "new";\n}');
 });

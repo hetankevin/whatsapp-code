@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { prepare, parseReply, extractText } from '../src/protocol.mjs';
 import { createGateway } from '../src/server.mjs';
-import { WhatsApp } from '../src/whatsapp.mjs';
+import { WhatsApp, SharedTransport, museActivity } from '../src/whatsapp.mjs';
 
 const body = () => ({model:'meta-ai-whatsapp',max_tokens:1024,messages:[{role:'user',content:'Read example.txt'}],tools:[{name:'Read',description:'Read a file',input_schema:{type:'object',properties:{file_path:{type:'string'}},required:['file_path'],additionalProperties:false}}]});
 const reply = (r,content) => JSON.stringify({request_id:r.requestId,content});
@@ -27,7 +27,18 @@ test('native Read ignores a misplaced display label while validating the actual 
  const read=input=>parseReply(reply(r,[{type:'tool_use',name:'Read',input}]),r);
  assert.deepEqual(read({file_path:'example.txt',description:'Inspect the file'}).content[0].input,{file_path:'example.txt'});
  assert.throws(()=>read({file_path:4,description:'Inspect the file'}), /invalid arguments/);
- assert.throws(()=>read({file_path:'example.txt',other:'unsupported'}), /invalid arguments/);
+ assert.throws(()=>read({file_path:'example.txt',other:'unsupported'}), /invalid arguments for Read \(unknown field other\)/);
+ // Read's file named the way Grep and Glob name theirs.
+ assert.deepEqual(read({path:'example.txt'}).content[0].input,{file_path:'example.txt'});
+ assert.throws(()=>read({path:'a.txt',file_path:'b.txt'}), /unknown field path/);
+ assert.throws(()=>read({}), /missing field file_path/);
+ // An EDIT frame's line range on Read: offset and limit.
+ const ranged=prepare({...body(),tools:[{name:'Read',input_schema:{type:'object',properties:{file_path:{type:'string'},offset:{type:'integer'},limit:{type:'integer'}},required:['file_path'],additionalProperties:false}}]});
+ const readRange=input=>parseReply(reply(ranged,[{type:'tool_use',name:'Read',input}]),ranged).content[0].input;
+ assert.deepEqual(readRange({file_path:'a.py',start_line:400,end_line:800}),{file_path:'a.py',offset:400,limit:401});
+ assert.deepEqual(readRange({file_path:'a.py',start_line:401,limit:500}),{file_path:'a.py',offset:401,limit:500});
+ assert.deepEqual(readRange({file_path:'a.py',start_line:9,end_line:3}),{file_path:'a.py',offset:9});
+ assert.deepEqual(readRange({file_path:'a.py',start_line:0,end_line:2000}),{file_path:'a.py',offset:1,limit:2000});
 });
 test('matched replies can carry a read-only call after an explanation', () => {
  const b=body();
@@ -449,12 +460,16 @@ test('delta mode: full view first, then only what is new, while one session hold
   // does the first session's next turn, since the chat no longer continues it.
   await answer(prepare({system, tools, metadata: meta('session-0002'), messages: [{role: 'user', content: 'Another task.'}]}), 'Other.');
   assert.match(writes[2].prompt, /SYSTEM PROMPT/);
+  // That full view says the chat's earlier task is not this one; the first session's own full view did not.
+  assert.match(writes[2].prompt, /^NEW TASK\. Earlier messages in this chat belong to other tasks/);
+  assert.doesNotMatch(writes[0].prompt, /NEW TASK/);
   const turn3 = [...turn2, {role: 'assistant', content: done.content}, {role: 'user', content: 'Now run the tests.'}];
   await answer(prepare({system, tools, metadata: meta('session-0001'), messages: turn3}), 'Running.');
   assert.match(writes[3].prompt, /SYSTEM PROMPT/);
   // A history that no longer extends what the chat saw (e.g. after native compaction): the full view.
   await answer(prepare({system, tools, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Summary of earlier work. Continue.'}]}), 'Continuing.');
   assert.match(writes[4].prompt, /SYSTEM PROMPT/);
+  assert.doesNotMatch(writes[4].prompt, /NEW TASK/);
   // Text-only side requests (titles, summaries) go tagged and make the next turn a full view.
   await answer(prepare({system, tools: [], tool_choice: {type: 'none'}, metadata: meta('session-0001'), messages: [{role: 'user', content: 'Title this.'}]}), 'A title');
   assert.equal(writes[5].session, 'session-0001.side');
@@ -503,4 +518,320 @@ test('an unfenced Muse reply with * or _ is asked for once more inside a fence',
   await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
   await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
   assert.equal(resolved.content[0].input.file_path, 'src/*x*.js');
+});
+test('Muse as an agent: its reply is final when the agent reports it is online again', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:
+    Buffer.from(JSON.stringify({version: 1, type: 'event', payload: {event: 'agent.status', payload: {activity_code: code, is_thread: true}}})).toString('base64')}}}});
+  assert.equal(museActivity(status('online')), 'online');
+  assert.equal(museActivity({conversation: 'online'}), undefined);
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '1807055946647697@bot', museSettle: 0, child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const r = prepare(body()); let resolved = null;
+  w.pending = {id: 'outbound', request: r, messageIds: new Set(), repairCount: 0, resolve: x => {resolved = x}, reject: e => {throw e}};
+  const call = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/x.js'}}]}) + '\n```';
+  // Status events before the reply do not end it; the reply streams as first and inner edits.
+  await w.event({event: 'message', id: 's1', target: 'root', edit: 'full', message: status('working')});
+  await w.event({event: 'message', id: 's2', target: 'root', edit: 'full', message: status('online')});
+  await w.event({event: 'message', id: 'a', target: 'root', edit: 'first', message: unified(call.slice(0, 20))});
+  await w.event({event: 'message', id: 'b', target: 'root', edit: 'inner', edit_target: 'a', message: {protocolMessage: {editedMessage: unified(call)}}});
+  await w.event({event: 'message', id: 's3', target: 'root', edit: 'full', message: status('working')});
+  assert.equal(resolved, null);
+  await w.event({event: 'message', id: 's4', target: 'root', edit: 'full', message: status('online')});
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(resolved?.content[0].input.file_path, 'src/x.js');
+  assert.equal(writes.length, 0);
+  // A newer edit after "online" restarts the wait and is the text used.
+  const r2 = prepare(body()); let second = null;
+  w.museSettle = 20;
+  w.pending = {id: 'o2', request: r2, messageIds: new Set(), repairCount: 0, resolve: x => {second = x}, reject: e => {throw e}};
+  const other = call.replace('src/x.js', 'src/y.js');
+  await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(call)});
+  await w.event({event: 'message', id: 's5', target: 'root', edit: 'full', message: status('online')});
+  await w.event({event: 'message', id: 'd', target: 'root', edit: 'inner', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(other)}}});
+  await w.event({event: 'message', id: 's6', target: 'root', edit: 'full', message: status('online')});
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(second?.content[0].input.file_path, 'src/y.js');
+});
+test('LLAMA and CLIPPY: the reply format is repeated after the request; titles and Muse are unchanged', () => {
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '867051314767696@bot', fallback: false, child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const send = request => { const p = {request, messageIds: new Set()}; w.sendPrompt(p, 'PROMPT'); clearTimeout(p.timer); return writes.at(-1).prompt; };
+  const sent = send(prepare(body()));
+  assert.match(sent, /^PROMPT\n\nREPLY NOW to the CURRENT REQUEST above\./);
+  assert.match(sent, /one tool call/);
+  const title = prepare({model: 'meta-ai-whatsapp', max_tokens: 64, messages: [{role: 'user', content: 'Write a five-word title for this session.'}]});
+  assert.equal(send(title), 'PROMPT', 'no tools: unchanged');
+  w.bot = '1807055946647697@bot';
+  assert.doesNotMatch(send(prepare(body())), /REPLY NOW/, 'Muse keeps its own frame');
+});
+test('Z30: one transport serves Muse beside Meta AI; replies route by bot and sends name their bot', async () => {
+  const LLAMA = '867051314767696@bot', MUSE_JID = '1807055946647697@bot';
+  const {mkdtemp} = await import('node:fs/promises'); const {tmpdir} = await import('node:os');
+  const dir = await mkdtemp(tmpdir() + '/wa-z30-');
+  const writes = [];
+  const t = Object.assign(Object.create(SharedTransport.prototype), {instances: [], active: new Map(), chats: new Map(),
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const llama = new WhatsApp({stateDir: dir, transport: t, target: LLAMA, caps: 'none', fallback: false});
+  const clippy = new WhatsApp({stateDir: dir, transport: t, target: LLAMA, fallback: false});
+  const muse = new WhatsApp({stateDir: dir, transport: t, target: MUSE_JID});
+  await t.dispatch({event: 'ready', bot: LLAMA, serving: [LLAMA, MUSE_JID]});
+  assert.deepEqual([llama.bot, clippy.bot, muse.bot, llama.ready && clippy.ready && muse.ready], [LLAMA, LLAMA, MUSE_JID, true]);
+  const results = {};
+  const start = (w, name) => {
+    const request = prepare({model: 'meta-ai-whatsapp', max_tokens: 64, messages: [{role: 'user', content: 'hello ' + name}]});
+    const p = {request, messageIds: new Set(), repairCount: 0, resolve: x => { results[name] = x; }, reject: e => { results[name] = e; }};
+    w.pending = p; w.sendPrompt(p, 'PROMPT ' + name); return p;
+  };
+  const text = s => ({conversation: JSON.stringify({content: [{type: 'text', text: s}]})});
+  const pl = start(llama, 'llama'), pm = start(muse, 'muse');
+  assert.deepEqual(writes.map(m => [m.bot, m.caps ?? null]), [[LLAMA, 'none'], [MUSE_JID, null]], 'each send names its bot; LLAMA declares no capabilities');
+  // The Meta AI reply reaches the LLAMA request while the Muse request stays open.
+  await t.dispatch({event: 'message', bot: LLAMA, id: 'a', target: pl.id, edit: 'full', message: text('from llama')});
+  assert.equal(results.llama?.content?.[0].text, 'from llama');
+  assert.equal(results.muse, undefined);
+  // A send error names its request and reaches only that instance.
+  await t.dispatch({event: 'error', id: pm.id, error: 'rate limited'});
+  assert.match(results.muse?.message ?? '', /rate limited/);
+  // LLAMA and CLIPPY share the Meta AI chat's delta state; Muse has its own.
+  llama.lastOwner = 'session-a';
+  assert.equal(clippy.lastOwner, 'session-a');
+  assert.equal(muse.lastOwner, undefined);
+  // CLIPPY sending next on that chat takes its replies, with the default capabilities.
+  llama.pending = null;
+  const pc = start(clippy, 'clippy');
+  assert.equal(writes.at(-1).caps, undefined);
+  await t.dispatch({event: 'message', bot: LLAMA, id: 'b', target: pc.id, edit: 'full', message: text('from clippy')});
+  assert.equal(results.clippy?.content?.[0].text, 'from clippy');
+  // Connection events reach every instance.
+  await t.dispatch({event: 'disconnected'});
+  assert.deepEqual([llama.ready, clippy.ready, muse.ready], [false, false, false]);
+  // A transport that does not serve an instance's bot fails that instance at ready.
+  const other = new WhatsApp({stateDir: dir, transport: t, target: '13135550002@s.whatsapp.net'});
+  await t.dispatch({event: 'ready', bot: LLAMA, serving: [LLAMA, MUSE_JID]});
+  assert.equal(other.ready, false);
+  assert.match(other.status, /does not serve/);
+  assert.equal(muse.ready, true);
+});
+test('Muse: a working agent keeps the request open, and files claimed from its sandbox are asked for', async () => {
+  const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:
+    Buffer.from(JSON.stringify({version: 1, type: 'event', payload: {event: 'agent.status', payload: {activity_code: code}}})).toString('base64')}}}});
+  const w = Object.create(WhatsApp.prototype);
+  Object.assign(w, {bot: '1807055946647697@bot', timeout: 60, museMaxWait: 300, child: {stdin: {write: () => {}}}});
+  const open = () => {
+    const p = {id: 'o', request: prepare(body()), messageIds: new Set(), repairCount: 0, sentAt: Date.now(), resolve: () => {},
+      reject: e => { p.rejected = e; }, rejected: null};
+    p.timer = setTimeout(() => p.reject(new Error('timed out')), w.timeout);
+    w.pending = p;
+    return p;
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const signal = (id, code) => w.event({event: 'message', id, target: 'root', edit: 'full', message: status(code)});
+  // Z28: one working signal holds the request until museMaxWait from the send. The agent
+  // reports at the start and about two minutes in, then can be silent for minutes before it answers.
+  let p = open();
+  await wait(20);
+  await signal('s0', 'working');
+  await wait(180);
+  assert.equal(p.rejected, null, 'still open 180 ms after one working signal (timeout 60 ms)');
+  await wait(150);
+  assert.match(p.rejected?.message ?? '', /timed out/, 'times out at museMaxWait from the send');
+  clearTimeout(p.timer);
+  // An agent that goes idle without answering gets the normal wait again.
+  p = open();
+  await signal('s1', 'working');
+  await wait(20);
+  await signal('s2', 'online');
+  await wait(120);
+  assert.match(p.rejected?.message ?? '', /timed out/, 'idle with no answer: the normal timeout');
+  clearTimeout(p.timer);
+
+  // A final answer claiming a file no tool in the session wrote.
+  const tools = ['Bash', 'Write'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const messages = [{role: 'user', content: 'Implement /app/pipeline_parallel.py'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'ls /app'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'weights.pt'}]}];
+  const claim = 'Done. /app/pipeline_parallel.py implements train_step_pipeline_afab; I created it and checked it.';
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages, tools});
+  assert.equal(parseReply(claim, r, {matchedTurn: true}).content[0].text, claim, 'other bots: no check');
+  r.sandboxBot = true;
+  assert.throws(() => parseReply(claim, r, {matchedTurn: true}), /Nothing in this session has written \/app\/pipeline_parallel\.py.*Write call/);
+  assert.equal(parseReply(claim, r, {matchedTurn: true, finalAttempt: true}).content[0].text, claim);
+  const written = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, tools, messages: [...messages,
+    {role: 'assistant', content: [{type: 'tool_use', id: 'w1', name: 'Write', input: {file_path: '/app/pipeline_parallel.py', content: 'x = 1\n'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'w1', content: 'File created'}]},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'b2', name: 'Bash', input: {command: 'python3 -c "import pipeline_parallel"'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b2', content: ''}]}]});
+  written.sandboxBot = true;
+  assert.equal(parseReply(claim, written, {matchedTurn: true}).content[0].text, claim);
+});
+test('Muse is told its sandbox is not the project, and a task it starts there gets one repair', async () => {
+  const unified = text => ({richResponseMessage: {unifiedResponse: {data: Buffer.from(JSON.stringify({sections: [{view_model: {primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text}}}]})).toString('base64')}}});
+  const w = Object.create(WhatsApp.prototype); const writes = [];
+  Object.assign(w, {bot: '1807055946647697@bot', child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const r = prepare(body()); let resolved = null, rejected = null;
+  w.pending = {id: 'outbound', request: r, messageIds: new Set(), repairCount: 0, resolve: x => {resolved = x}, reject: e => {rejected = e}};
+  // Muse's own task notice arrives on its own, not as a reply to the prompt.
+  await w.event({event: 'message', id: 't', target: 'root', edit: 'full', message: {conversation: 'A task is waiting for your review.'}});
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].prompt, /You started a task in your own environment/);
+  assert.match(writes[0].prompt, /Your own code sandbox and tasks run on a different computer/);
+  // Z23: every Muse tool request starts by asking for the session's next turn as text.
+  assert.match(writes[0].prompt, /^This is a text-writing task, not a request to act\./);
+  const fenced = '```\n' + JSON.stringify({content: [{type: 'tool_use', name: 'Read', input: {file_path: 'src/x.js'}}]}) + '\n```';
+  await w.event({event: 'message', id: 'c', target: 'root', edit: 'first', message: unified(fenced)});
+  await w.event({event: 'message', id: 'd', target: 'root', edit: 'last', edit_target: 'c', message: {protocolMessage: {editedMessage: unified(fenced)}}});
+  assert.equal(resolved.content[0].input.file_path, 'src/x.js');
+  // A second task after the repair fails the request at once instead of timing out.
+  w.pending = {id: 'outbound2', request: r, messageIds: new Set(), repairCount: 1, resolve: x => {resolved = x}, reject: e => {rejected = e}};
+  await w.event({event: 'message', id: 't2', target: 'root', edit: 'full', message: {conversation: 'A task is waiting for your review.'}});
+  assert.match(rejected?.message ?? '', /own environment/);
+  // Other bots, and other unmatched notices, are only logged.
+  const m = Object.create(WhatsApp.prototype); const mw = [];
+  Object.assign(m, {bot: '867051314767696@bot', child: {stdin: {write: line => mw.push(line)}}});
+  m.pending = {id: 'o', request: r, messageIds: new Set(), repairCount: 0, resolve: () => {}, reject: e => {throw e}};
+  await m.event({event: 'message', id: 't3', target: 'root', edit: 'full', message: {conversation: 'A task is waiting for your review.'}});
+  assert.equal(mw.length, 0);
+});
+test('a bare tool_use object, alone, fenced after prose, or with a broken closing fence, is a tool call', () => {
+  const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}, offset: {type: 'number'}, limit: {type: 'number'}}, required: ['file_path'], additionalProperties: false}},
+    {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Find the bug'}], tools});
+  const call = '{"type": "tool_use", "name": "Read", "input": {"file_path": "/testbed/a.py", "offset": 10, "limit": 50}}';
+  const fence = '\x60\x60\x60';
+  for (const text of [call, 'Let us read the code first.\n\n' + fence + '\n' + call + '\n' + fence,
+    'We will use Grep.\n\n' + fence + '\n{"type": "tool_use", "name": "Grep", "input": {"pattern": "def f", "path": "/testbed"}}' + fence + '\n' + fence]) {
+    const reply = parseReply(text, r, {matchedTurn: true});
+    assert.equal(reply.content.length, 1); assert.equal(reply.content[0].type, 'tool_use');
+  }
+  // Two actions joined by prose stay ambiguous, and a text envelope is not rescued as a call.
+  assert.throws(() => parseReply('First ' + call + ' then ' + call, r, {matchedTurn: true}));
+});
+test('a closing fence glued to the call line, and code shown before a read-only call, still give the call', () => {
+  const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}}, required: ['file_path'], additionalProperties: false}},
+    {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}},
+    {name: 'Bash', description: 'Bash', input_schema: {type: 'object', properties: {command: {type: 'string'}}, required: ['command'], additionalProperties: false}}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Fix the bug'}], tools});
+  const fence = '\x60\x60\x60';
+  const read = '{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/testbed/a.py"}}]}';
+  const grep = '{"type": "tool_use", "name": "Grep", "input": {"pattern": "def f", "path": "/testbed"}}';
+  const shown = 'The fix is to add one:\n' + fence + '\ndef f(x):\n    return x + 1\n' + fence + '\n';
+  // The fence closes on the call's own line, prose and a speculative later call follow.
+  const glued = 'To fix it we change f.\n\nFirst we read the file:\n' + fence + '\n' + read + fence +
+    '\nThis shows f.\n\nThen we edit it:\n' + fence + 'json\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"sed -i s/a/b/ a.py"}}]}\n' + fence + '\n' + fence;
+  assert.deepEqual(parseReply(glued, r, {matchedTurn: true}).content.map(block => [block.name, block.input]), [['Read', {file_path: '/testbed/a.py'}]]);
+  // A change shown as plain code, then a bare read-only call with the same glued fence.
+  const looked = parseReply(shown + 'Let us find f:\n' + fence + '\n' + grep + fence + '\n' + fence, r, {matchedTurn: true});
+  assert.deepEqual(looked.content.map(block => block.name), ['Grep']);
+  // After shown code only read-only calls pass, and a fenced EDIT frame is still an earlier action.
+  assert.throws(() => parseReply(shown + 'Run it:\n' + fence + '\n{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pytest"}}]}\n' + fence, r, {matchedTurn: true}));
+  assert.throws(() => parseReply('Edit:\n' + fence + '\nEDIT r1 1 2\nx = 1\nEND\n' + fence + '\nThen:\n' + fence + '\n' + read + '\n' + fence, r, {matchedTurn: true}));
+});
+test('the first call still runs when a reply also holds an EDIT line, a role marker or a stray brace; repairs say what is wrong', () => {
+  const tools = [{name: 'Read', description: 'Read', input_schema: {type: 'object', properties: {file_path: {type: 'string'}}, required: ['file_path'], additionalProperties: false}},
+    {name: 'Grep', description: 'Grep', input_schema: {type: 'object', properties: {pattern: {type: 'string'}, path: {type: 'string'}}, required: ['pattern'], additionalProperties: false}},
+    {name: 'Bash', description: 'Bash', input_schema: {type: 'object', properties: {command: {type: 'string'}}, required: ['command'], additionalProperties: false}}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Fix the bug'}], tools});
+  const fence = '\x60\x60\x60';
+  const read = '{"type": "tool_use", "name": "Read", "input": {"file_path": "/testbed/a.py"}}';
+  const grep = '{"type": "tool_use", "name": "Grep", "input": {"pattern": "def f", "path": "/testbed"}}';
+  const names = reply => reply.content.map(block => block.name);
+  // A bare call, then an imagined result, a planned EDIT frame and another call.
+  const planned = 'We need f.\n\n' + fence + '\n' + read + fence + '\n\nAfter reading it we find f at line 3.\n\nEDIT r123 3 4\ndef f(x):\n    return x\nEND\n\n' + fence + '\n' + grep + fence;
+  assert.deepEqual(names(parseReply(planned, r, {matchedTurn: true})), ['Read']);
+  // The chat template's next role marker after the call, then an imagined next turn.
+  assert.deepEqual(names(parseReply(grep + 'assistant\n\n{"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}}', r, {matchedTurn: true})), ['Grep']);
+  // One closing brace too many.
+  assert.deepEqual(names(parseReply('Search:\n' + fence + '\n' + grep.slice(0, -1) + '}}\n' + fence + '\nThen we fix it.', r, {matchedTurn: true})), ['Grep']);
+  // A TOML section shown as code is not JSON, so a read may follow it.
+  assert.deepEqual(names(parseReply('Given:\n' + fence + '\n[tool.pylint.MASTER]\nignore-paths = ["^src/gen/.*$"]\n' + fence + '\nLet us read it:\n' + fence + '\n' + read + '\n' + fence, r, {matchedTurn: true})), ['Read']);
+  // Repairs name the problem.
+  const shown = 'The fix:\n' + fence + '\ndef f(x):\n    return x + 1\n' + fence + '\nTest it:\n' + fence + '\n{"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}}\n' + fence;
+  assert.throws(() => parseReply(shown, r, {matchedTurn: true}), /code you showed in a code block was not applied/);
+  // Z21: a Write (or Edit) after shown code makes the change itself.
+  const tools2 = [...tools, {name: 'Write', description: 'Write', input_schema: {type: 'object', properties: {file_path: {type: 'string'}, content: {type: 'string'}}, required: ['file_path', 'content'], additionalProperties: false}}];
+  const r2 = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Write extract.js'}], tools: tools2});
+  const write = 'The program:\n' + fence + '\nconst fs = require("fs");\n' + fence + '\nHere is how we create it:\n' + fence + '\n{"type":"tool_use","name":"Write","input":{"file_path":"/app/extract.js","content":"const fs = require(\\"fs\\");\\n"}}\n' + fence;
+  assert.deepEqual(names(parseReply(write, r2, {matchedTurn: true})), ['Write']);
+  assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Test","input":{"test_command":"pytest"}}]}', r, {matchedTurn: true}),
+    /tool that does not exist \("Test"\)\. The tools are Read, Grep, Bash\. Run commands and tests with Bash/);
+  assert.throws(() => parseReply('{"content":[{"type":"tool_use","name":"Bash","input":{"command":"echo "done""}}]}', r, {matchedTurn: true}), /unescaped double quotes/);
+});
+test('a WRITE frame writes a whole file without JSON escaping, as the reply\'s first action', () => {
+  const schema = props => ({type: 'object', properties: props, required: Object.keys(props), additionalProperties: false});
+  const tools = [{name: 'Read', description: 'Read', input_schema: schema({file_path: {type: 'string'}})},
+    {name: 'Write', description: 'Write', input_schema: schema({file_path: {type: 'string'}, content: {type: 'string'}})},
+    {name: 'Bash', description: 'Bash', input_schema: schema({command: {type: 'string'}})}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Write the server'}], tools});
+  const fence = '\x60\x60\x60';
+  const code = 'import os\n\nclass App:\n    def __init__(self):\n        self.name = "app"\n';
+  const write = reply => parseReply(reply, r, {matchedTurn: true}).content.map(block => [block.name, block.input]);
+  const expected = [['Write', {file_path: '/app/server.py', content: code}]];
+  // Bare, with the file in a fence (quotes and __init__ need no escaping).
+  assert.deepEqual(write('WRITE /app/server.py\n' + fence + 'python\n' + code.trimEnd() + '\n' + fence + '\nEND'), expected);
+  // After prose and shown code, unfenced lines, with a planned next step after END.
+  assert.deepEqual(write('The server:\n' + fence + '\nclass App: pass\n' + fence + "\nLet's create it:\nWRITE /app/server.py\n" + code + 'END\nThen we run it:\n' +
+    fence + '\n{"type":"tool_use","name":"Bash","input":{"command":"python /app/server.py"}}\n' + fence), expected);
+  // The whole reply in one fence, the file in an inner fence.
+  assert.deepEqual(write(fence + '\nWRITE /app/server.py\n' + fence + 'python\n' + code + fence + '\nEND\n' + fence), expected);
+  // A call before the frame is the first action.
+  assert.deepEqual(write('{"type":"tool_use","name":"Read","input":{"file_path":"/app/a.py"}}\n\nWRITE /app/server.py\n' + code + 'END').map(([name]) => name), ['Read']);
+  // A later standalone END with no new header: the frame boundary is ambiguous.
+  assert.throws(() => write('WRITE /app/notes.txt\nfirst\nEND\nsecond\nEND'), /one WRITE frame/);
+  // Without a Write tool the frame is not a call.
+  const noWrite = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'x'}], tools: tools.filter(tool => tool.name !== 'Write')});
+  assert.throws(() => parseReply('WRITE /app/server.py\n' + code + 'END', noWrite, {matchedTurn: true}));
+  // A Write call broken by escaping is pointed at the frame.
+  assert.throws(() => write('{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"/app/a.py","content":"x = "a"\n"}}]}'), /WRITE path, then the file's lines/);
+});
+test('an image or PDF in a tool result becomes a text note; a user image is still refused', () => {
+  const tools = ['Read', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const image = {type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo='}};
+  const messages = [{role: 'user', content: 'What does the picture show?'},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'r1', name: 'Read', input: {file_path: '/app/code.png'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'r1', content: [image]}]}];
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages, tools});
+  assert.match(r.prompt, /\[image\/png omitted: this model receives text only/);
+  assert.doesNotMatch(r.prompt, /iVBORw0KGgo/);
+  assert.throws(() => prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: [image]}], tools}), /Unsupported content type: image/);
+});
+test('a later call missing its type in a tool-call reply is still a call', () => {
+  const tools = ['Write', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Check it'}], tools});
+  const write = {type: 'tool_use', name: 'Write', input: {file_path: '/tmp/t.py', content: 'print(1)\n'}};
+  const reply = parseReply(JSON.stringify({content: [write, {name: 'Bash', input: {command: 'python /tmp/t.py'}}]}), r, {matchedTurn: true});
+  assert.deepEqual(reply.content.map(block => [block.type, block.name]), [['tool_use', 'Write'], ['tool_use', 'Bash']]);
+  // Not for an unknown name, and not when no block is marked as a call.
+  assert.throws(() => parseReply(JSON.stringify({content: [write, {name: 'Deploy', input: {}}]}), r, {matchedTurn: true}), /unknown content block/);
+  assert.throws(() => parseReply(JSON.stringify({content: [{name: 'Bash', input: {command: 'ls'}}]}), r, {matchedTurn: true}));
+});
+test('a bare call is a call even when the reply repeats it as an envelope further down', () => {
+  const tools = ['Read', 'Edit'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const r = prepare({model: 'meta-ai-whatsapp', max_tokens: 1024, messages: [{role: 'user', content: 'Fix is_zero'}], tools});
+  const fence = '\x60\x60\x60';
+  const text = 'We need the definition first.\n\n' + fence + '\n{"type": "tool_use", "name": "Read", "input": {"file_path": "sympy/core/expr.py"}}' + fence +
+    '\n\nThen we can edit it.\n\n' + fence + 'json\n{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"sympy/core/expr.py"}}]}' + fence + '\n' + fence;
+  assert.deepEqual(parseReply(text, r, {matchedTurn: true}).content.map(block => [block.name, block.input.file_path]), [['Read', 'sympy/core/expr.py']]);
+});
+test('an answer a reminder rejected stands when the repair is unusable', async () => {
+  const tools = ['Read', 'Bash'].map(name => ({name, description: name, input_schema: {type: 'object'}}));
+  const w = Object.create(WhatsApp.prototype);
+  const writes = [];
+  Object.assign(w, {delta: false, chat: null, ready: true, bot: '867051314767696@bot', fallback: false, timeout: 1e6,
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const send = text => w.event({event: 'message', id: 'm' + writes.length, target: writes.at(-1).id, edit: 'full', message: {conversation: text}});
+  const answer = 'The hash of a field changes when it is assigned to a model class, because __hash__ includes the model. Reverting that change makes the hash depend only on the creation counter again, which keeps dict keys stable.';
+  const request = prepare({tools, messages: [{role: 'user', content: 'Field.__hash__() changes when a field is assigned to a model class.'}]});
+  const done = w.complete(request);
+  await send(answer);
+  assert.match(writes.at(-1).prompt, /Nothing in this project has been opened yet/);
+  await send('{"type": "tool_use", "name": "Test", "input": {"test_path": "tests/model_fields"}}');
+  const result = await done;
+  assert.equal(result.content[0].text, answer);
+  // A reply that was a protocol error to begin with still fails after an unusable repair.
+  const second = prepare({tools, messages: [{role: 'user', content: 'Run the model field tests.'}]});
+  const failed = w.complete(second);
+  await send('{"content":[{"type":"tool_use","name":"Test"');
+  await send('{"type": "tool_use", "name": "Test", "input": {}}');
+  await assert.rejects(failed);
 });

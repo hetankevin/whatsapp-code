@@ -139,6 +139,8 @@ func main() {
 	store.SetOSInfo("whatsapp-code", [3]uint32{0, 1, 0})
 	cli.ManualHistorySyncDownload = true
 	var selected types.JID
+	// Z30: every bot chat this connection serves (the default bot first in WA_BOT_JID).
+	var serving map[types.JID]bool
 	var selectedMu sync.RWMutex
 	cli.AddEventHandler(func(evt any) {
 		switch v := evt.(type) {
@@ -159,14 +161,34 @@ func main() {
 						}
 					}
 				}
+				// Z30: WA_BOT_JID can list several bots, comma-separated, to serve their chats
+				// over this one connection; the first is the default for commands that name none.
+				extra := []types.JID{}
 				if override := os.Getenv("WA_BOT_JID"); override != "" {
-					j, e := types.ParseJID(override)
-					if e != nil || !known(j) {
-						emit(map[string]any{"event": "error", "error": "WA_BOT_JID must be a known Meta AI address"})
-						return
+					for i, s := range strings.Split(override, ",") {
+						j, e := types.ParseJID(strings.TrimSpace(s))
+						if e != nil || !known(j) {
+							emit(map[string]any{"event": "error", "error": "WA_BOT_JID must list known Meta AI addresses"})
+							return
+						}
+						if i == 0 {
+							chosen = j
+						} else if j != chosen {
+							extra = append(extra, j)
+						}
 					}
-					chosen = j
 				}
+				// An extra bot this device cannot use (Muse before its chat has synced) is skipped,
+				// so the other chats still work; its instance reports it unavailable.
+				usable := extra[:0]
+				for _, j := range extra {
+					if j == types.MuseJID && !museRootPresent(c, cli) {
+						emit(map[string]any{"event": "warning", "error": "Muse needs its chat secret on this device: open the Muse chat once on the phone so it syncs, then restart."})
+						continue
+					}
+					usable = append(usable, j)
+				}
+				extra = usable
 				// Discovery still returns the retired phone-number address on some
 				// accounts. Use Meta AI's current bot address unless explicitly overridden.
 				if chosen == types.MetaAIJID && os.Getenv("WA_BOT_JID") == "" {
@@ -183,19 +205,27 @@ func main() {
 					}
 					chosen = types.NewMetaAIJID
 				}
+				list := []string{chosen.String()}
 				selectedMu.Lock()
 				selected = chosen
+				serving = map[types.JID]bool{chosen: true}
+				for _, j := range extra {
+					serving[j] = true
+					list = append(list, j.String())
+				}
 				selectedMu.Unlock()
-				emit(map[string]any{"event": "ready", "bot": chosen.String(), "bots": choices})
+				emit(map[string]any{"event": "ready", "bot": chosen.String(), "bots": choices, "serving": list})
 			}()
 		case *events.Disconnected:
 			selectedMu.Lock()
 			selected = types.EmptyJID
+			serving = nil
 			selectedMu.Unlock()
 			emit(map[string]any{"event": "disconnected"})
 		case *events.LoggedOut:
 			selectedMu.Lock()
 			selected = types.EmptyJID
+			serving = nil
 			selectedMu.Unlock()
 			emit(map[string]any{"event": "logged_out"})
 		case *events.UndecryptableMessage:
@@ -205,18 +235,19 @@ func main() {
 		case *events.Message:
 			selectedMu.RLock()
 			bot := selected
+			served := serving[v.Info.Sender.ToNonAD()]
 			selectedMu.RUnlock()
 			if debug && (v.Info.Chat.Server == types.BotServer || v.Info.Sender.Server == types.BotServer || v.Info.Chat.ToNonAD() == bot) {
 				trace("message", v.Info, v.Message, nil)
 			}
-			if bot.IsEmpty() || v.Info.IsFromMe || v.Info.Sender.ToNonAD() != bot || v.Info.IsGroup {
+			if bot.IsEmpty() || v.Info.IsFromMe || !served || v.Info.IsGroup {
 				return
 			}
 			data, e := protojson.Marshal(v.Message)
 			if e != nil {
 				return
 			}
-			emit(map[string]any{"event": "message", "id": v.Info.ID, "target": v.Info.MsgMetaInfo.TargetID, "edit": v.Info.MsgBotInfo.EditType, "edit_target": v.Info.MsgBotInfo.EditTargetID, "message": json.RawMessage(data)})
+			emit(map[string]any{"event": "message", "bot": v.Info.Sender.ToNonAD().String(), "id": v.Info.ID, "target": v.Info.MsgMetaInfo.TargetID, "edit": v.Info.MsgBotInfo.EditType, "edit_target": v.Info.MsgBotInfo.EditTargetID, "message": json.RawMessage(data)})
 		}
 	})
 	if cli.Store.ID == nil {
@@ -248,6 +279,7 @@ func main() {
 			Prompt  string `json:"prompt"`
 			Session string `json:"session"`
 			Caps    string `json:"caps"`
+			Bot     string `json:"bot"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &cmd); err != nil {
 			emit(map[string]any{"event": "error", "error": "Invalid command JSON"})
@@ -255,7 +287,20 @@ func main() {
 		}
 		selectedMu.RLock()
 		bot := selected
+		unserved := false
+		if cmd.Bot != "" {
+			// Z30: the chat a command names; it must be one this connection serves.
+			if j, e := types.ParseJID(cmd.Bot); e == nil && serving[j] {
+				bot = j
+			} else {
+				unserved = !bot.IsEmpty()
+			}
+		}
 		selectedMu.RUnlock()
+		if unserved {
+			emit(map[string]any{"event": "error", "id": cmd.ID, "error": "This transport does not serve bot " + cmd.Bot + "."})
+			continue
+		}
 		if bot.IsEmpty() || !cli.IsConnected() || !cli.IsLoggedIn() {
 			emit(map[string]any{"event": "error", "id": cmd.ID, "error": "WhatsApp is not ready"})
 			continue

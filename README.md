@@ -67,34 +67,41 @@ These are not SWE-bench or Terminal-Bench numbers. BugsJS is a published benchma
 
 ## Setup
 
-Install from source with Node 22+, Go 1.26+, a C compiler (for SQLite), Claude Code on PATH, and WhatsApp with Meta AI available. The build creates `bin/whatsapp-transport`. The launcher uses the local gateway token, so inference requires only the linked WhatsApp account. Tested locally with Claude Code 2.1.322 through 2.1.328, Node 22.23.2, and Go 1.26.11 on macOS arm64. Go is not preinstalled on macOS; install it or set GO_BINARY to a downloaded toolchain. A fresh clone, `npm ci`, build, `go vet`, and the unit tests took about 40 seconds.
+You need Node 22+, Claude Code on PATH, and WhatsApp with Meta AI. Building the WhatsApp transport also needs Go 1.26+ and a C compiler (for SQLite); Go is not preinstalled on macOS, so install it or set GO_BINARY to a downloaded toolchain. Tested on macOS arm64 with Claude Code 2.1.322 through 2.1.328, Node 22.23.2 and Go 1.26.11.
 
     git clone https://github.com/hetankevin/whatsapp-code.git
     cd whatsapp-code
-    npm ci
-    npm run build
-    npm start
+    npm ci && npm run build
+    npm link                 # puts the whatsapp-code command on your PATH
 
-Open the pairing.html path printed by the gateway in a browser. On your phone, open **WhatsApp → Settings → Linked devices → Link a device**, then scan the QR. The page refreshes as QR codes rotate. If pairing expires, restart the gateway and reload the page. Wait for the terminal to report WhatsApp ready.
+Then, from the project you want to work on:
 
-Keep the gateway running. From the project you want to work on:
+    whatsapp-code                 # Meta AI (its CLIPPY backend)
+    whatsapp-code --bot muse      # Meta AI's Muse
+    whatsapp-code --bot llama     # Meta AI's standard Llama backend
 
-    node /path/to/whatsapp-code/src/launch.mjs
+The first run starts the gateway in the background and prints a QR code. On your phone, open **WhatsApp → Settings → Linked devices → Link a device** and scan it. Later runs reuse the running gateway (its log is in the state directory). The status line at the bottom of Claude Code shows which bot is answering and whether WhatsApp is connected. To run the gateway in a terminal of your own instead, use `npm start` there first.
 
-For a first check:
+Which bot to use:
 
-    node /path/to/whatsapp-code/src/launch.mjs -p 'Reply with hello.'
+- **Meta AI (CLIPPY)**, the default: the strongest on small repository fixes in this evaluation (24 of 24 against 13 of 24 on the standard backend). It has an hourly and daily quota (roughly 250 replies an hour, about 830 a day); past it, replies come from the standard backend until CLIPPY answers again, and the status line says so.
+- **Muse**: solved 40 of 49 SWE-bench Verified tasks before Meta made it an agent on December 1; as an agent it can think for minutes per reply. It has a free weekly limit (ask it in WhatsApp how much is left). It needs its chat to have been opened once on your phone.
+- **Llama**: no quota, but much weaker at coding.
+
+For a first check, or in scripts:
+
+    whatsapp-code -p 'Reply with hello.' < /dev/null
 
 To start an attachable Claude Code session in a trusted project, pass an initial task with `--bg`:
 
-    node /path/to/whatsapp-code/src/launch.mjs --bg -- 'Run the test suite.'
+    whatsapp-code --bg -- 'Run the test suite.'
     claude attach <session-id>
 
 Use the session ID printed by the launcher. Claude Code manages the background session and terminal interface. Claude Code only lets background sessions edit inside a git worktree, so in a git checkout the launcher adds `--worktree` and links an existing root `node_modules` into it through Claude Code's `worktree.symlinkDirectories` setting. Changes land under `.claude/worktrees/<name>`; review and merge them from there. Set WA_BG_WORKTREE=0 to disable this.
 
 In scripts, `-p` waits about three seconds for piped stdin; pass `< /dev/null` when there is none. Claude Code prints an `unrecognized_model` notice for `meta-ai-whatsapp`; it is harmless.
 
-The launcher uses a compact coding prompt, disables Claude Code session recaps for that launch, and requests the Read, Write, Edit, Glob, Grep, and Bash tools. Claude Code selects which tools appear in the request. The default launcher uses Claude Code's safe mode to expose native tools while disabling ordinary hooks, plugins, and MCP servers. The fixed-file verification modes use bare mode. The launcher supplies the actual working directory, a root file listing, and root AGENTS.md/CLAUDE.md contents to Meta AI; it does not read unrelated file contents. Global Claude Code settings are not changed. Interactive tool permissions remain with Claude Code; the adapter never executes commands itself.
+The launcher uses a compact coding prompt, disables Claude Code session recaps for that launch, and requests the Read, Write, Edit, Glob, Grep, and Bash tools. Claude Code selects which tools appear in the request. The session runs without your own Claude Code customizations: no settings files (so no hooks, plugins or permission rules), no MCP servers, no skills or custom commands, and no CLAUDE.md or auto memory, so none of them reach Meta AI. The fixed-file verification modes use bare mode. The launcher supplies the actual working directory, a root file listing, and root AGENTS.md/CLAUDE.md contents to Meta AI; it does not read unrelated file contents. Global Claude Code settings are not changed. Interactive tool permissions remain with Claude Code; the adapter never executes commands itself.
 
 ## Data and access
 
@@ -127,9 +134,9 @@ The device database, gateway token, and pairing page stay in local application s
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| WA_PORT | 8787 | Loopback port; set on server and launcher |
+| WA_PORT | 8787 | Base loopback port; set on server and launcher. With no bot configured the gateway serves Meta AI on it, Muse one port up and Meta AI's Llama backend two up; `whatsapp-code --bot clippy\|muse\|llama` picks one |
 | WA_STATE_DIR | local application storage | Private runtime directory; set on server and launcher |
-| WA_BOT_JID | discovered | Explicit known Meta AI address; set on server |
+| WA_BOT_JID | unset | Serve one bot only (a known Meta AI address) instead of all three; set on server |
 | WA_SNAPSHOT_CONTEXT | off | Set to 1 on the server to try single-file snapshot context |
 | WA_EDIT_FILE | unset | Single file to edit with automatic Node test runs. Set on the launcher. |
 | WA_EDIT_FILES | unset | JSON array of up to eight existing file paths for automatic verification. Set on the launcher. |
@@ -139,7 +146,7 @@ The device database, gateway token, and pairing page stay in local application s
 | WA_BOT_CAPS | RICH_RESPONSE_UR_REASONING | Client capabilities declared to Meta AI on each message. The default routes replies to Meta AI's CLIPPY backend, which coded much better in the evaluation. Set to none for the older LLAMA_PROD backend. Set on the server. |
 | WA_FALLBACK | on | Meta AI's default (CLIPPY) backend can stop answering for a while after heavy use. When a prompt gets no reply event for 60 s, the server resends it through the standard backend and stays there for 20 minutes, doubling up to 4 hours while the silences continue (a heavy day can exhaust it for hours); the launcher warns when a session starts on the standard backend, and /health shows which backend is in use. Set to 0 on the server to disable. |
 | WA_BOT_MODE | unset | Set to think_hard on the server to request Meta AI's think-hard mode (experimental; see the evaluation notes) |
-| WA_DELTA | off | Set to 1 on the server: after a session's first turn, send Meta AI only what is new (its last reply as recorded, the new tool results, current read IDs and test state), relying on the bot chat's own memory. Falls back to the full view whenever the transcript no longer extends what the chat has seen. |
+| WA_DELTA | on | Set to 0 on the server to turn it off. After a session's first turn, send Meta AI only what is new (its last reply as recorded, the new tool results, current read IDs and test state), relying on the bot chat's own memory. Falls back to the full view whenever the transcript no longer extends what the chat has seen. |
 | WA_REPLY_LOG | unset | Absolute path on the server for a private, owner-only log of Meta AI replies and reply metadata. Contains source and prompts; keep it local. |
 | GO_BINARY | go | Compiler for npm run build |
 

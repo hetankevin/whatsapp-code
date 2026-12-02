@@ -9,6 +9,7 @@ export class GatewayError extends Error {
 }
 
 const READ_ONLY_TOOLS = new Set(['Read', 'Glob', 'Grep']);
+const FILE_CHANGE_TOOLS = new Set(['Edit', 'Write']);
 const stackFramePattern = /^(?:[ \t]+at[ \t]+(?:[^\n(]+\()?|(?=\/))((?:\.{1,2}\/|\/)?[\w./@+-]+\.[cm]?[jt]sx?):(\d+)(?::\d+)?\)?[ \t]*$/gm;
 
 // Claude Code prefixes text Read results with their source line numbers.
@@ -145,7 +146,7 @@ function trackReads(messages, keepDisjoint = false, perFile = false) {
 function closeJSON(text) {
   if (!/^[\[{]/.test(text)) return;
   const stack = [];
-  let quoted = false;
+  let quoted = false, inserted = false;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (quoted) {
@@ -154,11 +155,20 @@ function closeJSON(text) {
     } else if (char === '"') quoted = true;
     else if (char === '{' || char === '[') stack.push(char === '{' ? '}' : ']');
     else if (char === '}' || char === ']') {
+      // Z15: a closer that skips one open object or array. Muse ends long Write and Bash
+      // calls with "...\n"}]} for "...\n"}}]}: the input object was never closed. Nothing
+      // can come between the last value and this closer, so the missing one goes here.
+      // At most one closer is inserted, once per reply.
+      if (stack.at(-1) !== char && !inserted && stack.at(-2) === char) {
+        text = text.slice(0, i) + stack.pop() + text.slice(i);
+        inserted = true;
+        i++;
+      }
       if (stack.pop() !== char) return;
       if (!stack.length && text.slice(i + 1).trim()) return;
     }
   }
-  if (quoted || !stack.length || stack.length > 3) return;
+  if (quoted || (!stack.length && !inserted) || stack.length > 3) return;
   return text.trimEnd() + stack.reverse().join('');
 }
 
@@ -200,6 +210,49 @@ function parseJSON(text) {
 // parallel tool calls. Otherwise only the first envelope is kept, so a later
 // action sees the result of the earlier one first.
 const readOnlyTools = new Set(['Read', 'Grep', 'Glob']);
+// LLAMA_PROD often sends a tool call as a bare {"type":"tool_use",...} object,
+// alone, after prose, or in a fence, without the {"content":[...]} envelope.
+// In a reply with no envelope at all, wrap each balanced bare call in one, so
+// the usual rules (including the limits on calls that follow prose) apply.
+// Z17: also when the reply holds an envelope elsewhere (LLAMA_PROD repeated a
+// bare call as an envelope further down); calls inside an array are left alone.
+function envelopBareCalls(text) {
+  if (!/\{\s*"type"\s*:\s*"tool_use"/.test(text)) return text;
+  let out = '', i = 0;
+  while (i < text.length) {
+    const start = text.slice(i).search(/\{\s*"type"\s*:\s*"tool_use"/);
+    if (start < 0) break;
+    const from = i + start;
+    let depth = 0, quoted = false, end = -1;
+    for (let j = from; j < text.length; j++) {
+      const c = text[j];
+      if (quoted) { if (c === '\\') j++; else if (c === '"') quoted = false; }
+      else if (c === '"') quoted = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { end = j; break; }
+    }
+    if (end < 0) break;
+    // Calls already inside a bare array ([{...}, {...}]) are handled as an array.
+    const inArray = /[[,]\s*$/.test(text.slice(0, from));
+    out += text.slice(i, from) + (inArray ? text.slice(from, end + 1) : '{"content":[' + text.slice(from, end + 1) + ']}');
+    i = end + 1;
+  }
+  return out + text.slice(i);
+}
+
+// The first balanced {...} or [...] at the start of text, or undefined.
+function firstJSONValue(text) {
+  if (!/^[{[]/.test(text)) return;
+  let depth = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) return text.slice(0, i + 1);
+  }
+}
+
 function concatenatedEnvelopes(text) {
   if (!text.startsWith('{')) return;
   const parts = [];
@@ -259,6 +312,19 @@ const lastSentence = text => text.split(/(?<=[.!?])\s+(?=[A-Z\x60])/).at(-1) ?? 
 // Before any tool use, only an explicit look-first step counts: a plain answer
 // to a question ("Reading it as written, ...") must stay final.
 const looksFirst = /\b(?:first|start(?:ing)? by|begin(?:ning)? by) (?:locating|finding|reading|looking|checking|inspecting|searching|opening)\b/i;
+// Z27: a reply of any length that plans work still to do ("Let's investigate the issue",
+// "we need to modify the ars function", "To proceed, we would need to generate the gates",
+// "Here's an updated version of the file:"). Past-tense reports ("To fix this, I edited ..."),
+// wrap-ups ("Let's summarize", "Let's conclude"), reasoning ("Let's think:") and "let me know"
+// are not plans; nor is showing the fixed code after a pass ("Tests passed. Here's the fixed code:").
+const plansNext = new RegExp([
+  String.raw`\blet['’]s[ \t]+(?!(?:know|think|summari[sz]e|recap|conclude|finali[sz]e|wrap|acknowledge)\b)\w+`,
+  String.raw`\blet us[ \t]+\w+`,
+  String.raw`\bwe (?:still )?(?:need|have) to\b`,
+  String.raw`\bwe(?:['’]ll| will| should| can| could| would| might| must)(?: need to| have to)?[ \t]+(?:try|fix|modify|update|change|edit|write|create|add|run|re-?run|check|implement|adjust|revisit|investigate|install|rewrite|use|generate|compile|test|debug|explore|re-?evaluate|consider|attempt)\b`,
+  String.raw`(?:^|[.!?:][ \t]+|\n)To (?:proceed|fix this|resolve this|address this)\b(?![^.!?\n]*\b(?:I|we)[ \t]+(?:edited|changed|made|updated|added|removed|attempted|used|applied|wrote)\b)`,
+  String.raw`\bHere(?:['’]s| is) (?:an? |the )?(?:updated|corrected|modified|revised|new) version\b`
+].join('|'), 'i');
 const toolsUnavailableClaim = /not available to (?:this|the) agent|(?:do not|don't|cannot|can't) (?:have )?access (?:to )?(?:the )?(?:tools?|files?|repository|file ?system|checkout)|tools? (?:are|is|were) (?:not available|unavailable)|(?:tools?|\x60(?:Read|Grep|Glob|Edit|Write|Bash)\x60)[^.\n]{0,80}?\b(?:are|is|were) (?:not available|unavailable|not accessible)|tools? (?:no longer|do not|don't|cannot|can't) (?:reach|access|see)\b/i;
 
 // The same claim with a long checkout path between its parts (sealed feature group, November 30:
@@ -491,11 +557,18 @@ function changedLines(before, after) {
   };
 }
 
-function content(blocks, readIds, snapshots, editedView, notes) {
+function content(blocks, readIds, snapshots, editedView, notes, inToolResult = false) {
   if (typeof blocks === 'string') return blocks;
   if (!Array.isArray(blocks)) throw new GatewayError('Expected text or content blocks.');
   return blocks.map(b => {
     if (b.type === 'text') return { type: 'text', text: b.text };
+    // Z25: Claude Code's Read returns an image or PDF as a media block. The
+    // WhatsApp backends get text only; a note in its place keeps the session
+    // going (Terminal-Bench code-from-image and gcode-to-text ended on a 400).
+    if (inToolResult && ['image', 'document'].includes(b.type)) {
+      const kind = b.source?.media_type ?? (b.type === 'image' ? 'image' : 'document');
+      return {type: 'text', text: `[${kind} omitted: this model receives text only, so the file's content was not sent. Inspect it with command-line tools instead (for example file, strings, or a script that extracts what you need).]`};
+    }
     if (b.type === 'tool_use') {
       const call = {type: b.type, id: b.id, name: b.name, input: b.input};
       const {file_path, old_string, new_string} = b.input ?? {};
@@ -506,7 +579,7 @@ function content(blocks, readIds, snapshots, editedView, notes) {
       return call;
     }
     if (b.type === 'tool_result') {
-      let result = content(b.content ?? '');
+      let result = content(b.content ?? '', undefined, undefined, undefined, undefined, true);
       result = typeof result === 'string' ? readableOutput(result)
         : result.map(block => block.type === 'text' ? {...block, text: readableOutput(block.text)} : block);
       if (!b.is_error && readIds?.has(b.tool_use_id) && !snapshots?.has(b.tool_use_id)) {
@@ -609,6 +682,27 @@ function firstEditFrame(text) {
 }
 
 function firstExplainedEdit(text) {
+  // Z18: LLAMA_PROD puts the frame in its own fence after prose ("Let's edit the
+  // file:" then ``` EDIT ... END ```), often followed by a planned read or test
+  // (SWE-bench, December 1: 9 of the 17 replies that failed LLAMA block 5's turns).
+  // The fenced frame is the reply's first action when nothing before it is one
+  // (code shown as an illustration aside); the same tail rule applies.
+  const opening = /\r?\n[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n(?=EDIT[ \t]+\S+[ \t]+\d+[ \t]+\d+[ \t]*\r?\n)/.exec(text);
+  // After a claim that the work is done ("Tests passed! Here's the updated
+  // code:") a frame is a recap of an edit already made, not a new one.
+  const done = /\b(?:tests? (?:now )?pass(?:ed|es)?|(?:fix|change|edit) (?:is|was|has been) (?:done|made|applied)|(?:is|has been) (?:fixed|resolved)|already (?:fixed|applied|made))\b/i;
+  if (opening && !hasEarlierAction(withoutIllustrations(text.slice(0, opening.index))) && !done.test(text.slice(0, opening.index))) {
+    const rest = text.slice(opening.index + opening[0].length);
+    const closing = /\r?\n(END(?:[ \t]+[0-9a-f]{24})?)[ \t]*\r?\n[ \t]*\x60{3,}[ \t]*(?=\r?\n|$)/.exec(rest);
+    if (closing && !/^[ \t]*\x60{3}/m.test(rest.slice(0, closing.index)) &&
+        !ambiguousTail(rest.slice(closing.index + closing[0].length))) {
+      // Z19: of several frames in the fence, only the first runs (the same rule
+      // as for frames outside a fence).
+      const frames = rest.slice(0, closing.index + 1 + closing[1].length).trim();
+      const first = firstEditFrame(frames);
+      return parseLineFrame(first, first !== frames);
+    }
+  }
   // Recover an ordinary frame announced in prose. Stop at the first END,
   // and only accept a tail if it is clearly announcing another action.
   const header = /\r?\n(?:[ \t]*\r?\n)*(?=EDIT[ \t]+\S+[ \t]+\d+[ \t]+\d+[ \t]*\r?\n)/.exec(text);
@@ -1569,6 +1663,12 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   if (tooLong && !(editOptions.delta && deltaPrompt)) throw tooLong;
   const taskUsedTools = !editFiles && !textOnly && taskIndex >= 0 &&
     taskMessages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
+  // No tool has run anywhere in this session yet (its first request).
+  const untouched = !editFiles && !textOnly && taskIndex >= 0 &&
+    !transcript.some(message => Array.isArray(message.content) && message.content.some(block => block.type === 'tool_use'));
+  // Every tool input in the session, for checking claims about files (Z26).
+  const touchedText = transcript.flatMap(message => Array.isArray(message.content)
+    ? message.content.filter(block => block.type === 'tool_use').map(block => JSON.stringify(block.input ?? {})) : []).join('\n');
   const unfinished = choice.type === 'auto' && !editFiles && !textOnly && !unfinishedVerification && taskIndex >= 0
     ? unfinishedWork(taskMessages, Boolean(editOptions.reviewAfterPass), namedTest, baselines) : undefined;
   // The last test command run in this task, and whether the workspace
@@ -1609,14 +1709,59 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
     const first = transcript.find(message => message.role === 'user');
     sessionKey = createHash('sha256').update(JSON.stringify(first?.content ?? '')).digest('hex').slice(0, 32);
   }
-  return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
+  return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, untouched, touchedText, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
     unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong};
 }
 
 function hasEarlierAction(prefix) {
-  return /(?:^|\n)[ \t]*(?:EDIT\b|REPLACE\b|FILE\b|[\[{]|\x60{3})|"(?:tool_use|request_id)"|"content"\s*:/.test(prefix);
+  return /(?:^|\n)[ \t]*(?:EDIT\b|REPLACE\b|FILE\b|WRITE[ \t]+\S|[\[{]|\x60{3})|"(?:tool_use|request_id)"|"content"\s*:/.test(prefix);
+}
+
+// Z24: a whole file without JSON escaping, the counterpart of the EDIT frame:
+//   WRITE path, the file's lines (best inside one fenced code block, which
+//   WhatsApp leaves intact), and END. LLAMA_PROD's Write calls failed on
+//   escaping (unescaped quotes, raw line breaks) and on WhatsApp rewriting
+//   unfenced code (__init__ arrives as *init*) in 9 of the 19 replies it had
+//   rejected on Terminal-Bench block 1. Only the first action runs, as for
+//   EDIT frames; nothing before the frame may be an action.
+function firstWriteFrame(text, request) {
+  if (!request.validators?.has('Write')) return;
+  const header = /(^|\n)[ \t]*WRITE[ \t]+\x60?([^\s\x60]+)\x60?[ \t]*\r?\n/.exec(text);
+  if (!header) return;
+  // The frame itself may sit inside a fence opened just before it.
+  const prefix = text.slice(0, header.index + header[1].length).replace(/(?:^|\n)[ \t]*\x60{3,}[\w+-]*[ \t]*$/, '');
+  if (hasEarlierAction(withoutIllustrations(prefix))) return;
+  let rest = text.slice(header.index + header[0].length), content;
+  const fence = /^[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*(?:\r?\n|$)/.exec(rest);
+  if (fence) {
+    content = fence[2];
+    rest = rest.slice(fence[0].length);
+    const end = /^(?:[ \t]*\r?\n)*[ \t]*END[ \t]*(?:\r?\n|$)/.exec(rest);
+    if (!end) throw repairableError('A WRITE frame needs END on its own line after the file\'s code block.');
+    rest = rest.slice(end[0].length);
+  } else {
+    const end = /(?:^|\r?\n)[ \t]*END[ \t]*(?:\r?\n|$)/.exec(rest);
+    if (!end) throw repairableError('A WRITE frame needs END on its own line after the file\'s lines.');
+    content = rest.slice(0, end.index);
+    rest = rest.slice(end.index + end[0].length);
+  }
+  // A later standalone END with no new header means the first END may be part of the file.
+  const laterEnd = /^[ \t]*END[ \t]*$/m.exec(rest), nextFrame = /^[ \t]*(?:EDIT|WRITE)[ \t]/m.exec(rest);
+  if (laterEnd && (!nextFrame || nextFrame.index > laterEnd.index)) {
+    throw repairableError('Reply with one WRITE frame ending at its first standalone END. If the file contains a line with only END, put the file\'s lines in one fenced code block.');
+  }
+  return {content: [{type: 'tool_use', name: 'Write', input: {file_path: header[2], content: content.endsWith('\n') ? content : content + '\n'}}]};
+}
+
+const WRITE_HINT = ' For a new file, send WRITE path, then the file\'s lines in one fenced code block, then END, outside JSON: no escaping is needed.';
+
+// A complete fenced block of plain code (a change shown as an illustration, not
+// an EDIT, REPLACE or FILE frame and not JSON) is removed.
+function withoutIllustrations(prefix) {
+  return prefix.replace(/(^|\n)[ \t]*(\x60{3,})[\w+-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g,
+    (block, lead, fence, body) => /^[ \t]*(?:EDIT|REPLACE|FILE|WRITE)\b|^[ \t]*(?:\{|\[[ \t]*(?:[{["\d-]|$))|"(?:tool_use|request_id)"|"content"\s*:/m.test(body) ? block : lead);
 }
 
 function parseReadOnlyEnvelope(text) {
@@ -1640,13 +1785,48 @@ function parseReadOnlyEnvelope(text) {
   }
 }
 
+// A string value of a call field whose first closing quote is followed by
+// neither a separator nor a closer: the string holds an unescaped quote.
+function unescapedQuote(text) {
+  for (const match of text.matchAll(/"(?:replacement_lines|new_string|old_string|content|command|text|pattern)"\s*:\s*\[?\s*"/g)) {
+    let i = match.index + match[0].length;
+    for (; i < text.length; i++) {
+      if (text[i] === '\\') i++;
+      else if (text[i] === '"') break;
+    }
+    if (i < text.length && !/^\s*(?:[,\]}:]|$)/.test(text.slice(i + 1, i + 8))) return true;
+  }
+  return false;
+}
+
 function parseFirstReadOnlyCall(text) {
+  // Z16: LLAMA_PROD often ends the JSON line with the closing fence (}]}```) and
+  // then keeps writing (SWE-bench, December 1: 6 of 10 sessions failed on it).
+  // Markdown closes a fence only on its own line, so move the fence there.
+  text = text.replace(/^([ \t]*[{[].*[}\]])\x60{3}[ \t]*$/gm, '$1\n```');
+  // Z19: a reply that also holds an EDIT line reaches here with its bare calls
+  // unwrapped; wrap them the same way (calls inside an array stay as they are).
+  text = envelopBareCalls(text);
+  // Z19: LLAMA_PROD sometimes writes the chat template's next role marker after
+  // a call ("}assistant") and goes on with an imagined next turn. The marker
+  // ends the reply's own turn.
+  text = text.replace(/^([ \t]*[{[].*[}\]])[ \t]*(?:\r?\n[ \t]*)?assistant[ \t]*(?=\r?\n|$)/gm, '$1\n');
   // Prose followed by one fenced JSON envelope: use the envelope.
+  // Z16: LLAMA_PROD often shows the change it has in mind as a plain code block
+  // and then asks to find or read the code. The shown change was never made, so
+  // after one only read-only calls pass.
+  let illustrated = false;
+  const earlier = prefix => {
+    if (!hasEarlierAction(prefix)) return false;
+    if (hasEarlierAction(withoutIllustrations(prefix))) return true;
+    illustrated = true;
+    return false;
+  };
   const fenced = /^([\s\S]*?)\r?\n[ \t]*\x60{3}(?:json)?[ \t]*\r?\n(\{[ \t]*"content"[\s\S]*?)\r?\n[ \t]*\x60{3}[ \t]*(?:\r?\n[\s\S]*)?$/i.exec(text);
-  if (fenced && !hasEarlierAction(fenced[1])) text = fenced[1] + '\n' + fenced[2];
+  if (fenced && !earlier(fenced[1])) text = fenced[1] + '\n' + fenced[2];
   const boundary = /(?:^|\r?\n)[ \t]*(?=\{[ \t]*"(?:content|request_id)"\s*:|\[[ \t]*\{[ \t]*"type"[ \t]*:[ \t]*"tool_use")/.exec(text);
   if (!boundary) return;
-  if (hasEarlierAction(text.slice(0, boundary.index))) return;
+  if (earlier(text.slice(0, boundary.index))) return;
   const candidate = text.slice(boundary.index + boundary[0].length);
   let reply;
   try {
@@ -1657,9 +1837,33 @@ function parseFirstReadOnlyCall(text) {
     // A complete JSON line can precede prose that speculates about later
     // edits or tests. Only consider the first action in the reply.
     const paragraph = /\r?\n[ \t]*\r?\n/.exec(candidate);
-    if (!paragraph) return;
-    reply = parseReadOnlyEnvelope(candidate.slice(0, paragraph.index));
+    try {
+      if (!paragraph) throw new Error('no paragraph');
+      reply = parseReadOnlyEnvelope(candidate.slice(0, paragraph.index));
+    } catch (error) {
+      // Only a broken closing fence may follow the value (}}``` then ```).
+      const value = firstJSONValue(candidate);
+      // Z19: or exactly one } too many (LLAMA_PROD's Grep on SWE-bench). Other
+      // extra closers stay damage.
+      if (!value || !/^[\s\x60]*\}?[\s\x60]*$/.test(candidate.slice(value.length))) { if (paragraph) throw error; return; }
+      try { reply = parseReadOnlyEnvelope(value); } catch { if (paragraph) throw error; return; }
+      // This rescue is for tool calls; a text envelope here stays a protocol error.
+      const blocks = Array.isArray(reply) ? reply : reply?.content;
+      if (!Array.isArray(blocks) || !blocks.some(block => block?.type === 'tool_use')) { if (paragraph) throw error; return; }
+    }
     if (Array.isArray(reply)) reply = {content: reply};
+  }
+  if (illustrated) {
+    // Z21: Write and Edit make the change themselves, so they may follow shown
+    // code (LLAMA_PROD showed a new file's code, then wrote it, on Terminal-Bench).
+    if (Array.isArray(reply?.content) && reply.content.length &&
+      reply.content.every(block => block?.type === 'tool_use' && (READ_ONLY_TOOLS.has(block.name) || FILE_CHANGE_TOOLS.has(block.name)))) return reply;
+    // Z19: say why, instead of the generic protocol error (LLAMA_PROD showed a
+    // change and then ran a test of it, twice in a row, on SWE-bench).
+    if (Array.isArray(reply?.content) && reply.content.some(block => block?.type === 'tool_use')) {
+      throw repairableError('The code you showed in a code block was not applied: no file has changed. To make that change, send it as an EDIT frame, an Edit call, or a Write call for a new file first. Only Read, Grep, Glob, Edit or Write calls can follow code that is only shown.' + WRITE_HINT);
+    }
+    return;
   }
   // Prose followed by a text-only envelope is a final answer.
   if (Array.isArray(reply?.content) && reply.content.length &&
@@ -1696,6 +1900,33 @@ function readBeforePathEdit(text, request) {
   return {type:'tool_use', id:'toolu_' + randomBytes(12).toString('hex'), name:'Read', input};
 }
 
+// Z17: Meta AI's chat replies can end with a "Follow-up questions" section
+// (suggested questions for the user to ask next), which made a long answer to an
+// issue look like a question back to the user (SWE-bench, December 1: 4 of 10
+// LLAMA_PROD sessions ended on such a first reply). A question back to the user
+// is a short reply that ends with a question.
+function answered(said) {
+  return said.replace(/(?:^|\n)[ \t]*[*_#]*[ \t]*Follow-up questions?\b[\s\S]*$/i, '').trim();
+}
+
+// First-person reports of work done, or of results, in a reply.
+const workClaim = /\b(?:I(?:'ve| have)?[ \t]+(?:already[ \t]+)?(?:checked|searched|ran|tested|verified|created|wrote|saved|installed|built|compiled|executed|inspected|listed|confirmed)\b|What I (?:checked|did|ran|found|tried)\b|(?:is|was|were|are|has been|have been)[ \t]+(?:saved|written|created|installed|built|compiled|verified)[ \t]+(?:in|to|at|into|under|against)\b|verified against\b|all (?:\d+ )?(?:tests? |cases? )?pass(?:ing|ed)\b)/i;
+function claimsWork(said) { return workClaim.test(said); }
+
+// Absolute file paths that a sentence says were created or changed, and that no
+// tool input in the session mentions (by path or by file name).
+function sandboxFiles(said, touched) {
+  const missing = new Set();
+  for (const sentence of said.split(/(?<=[.!?])\s+|\n/)) {
+    if (!/\b(?:created|wrote|written|saved|updated|modified|changed|edited|implemented|added|built|installed)\b/i.test(sentence)) continue;
+    for (const [, file] of sentence.matchAll(/(?<![\w/.-])(\/(?:[\w.-]+\/)*[\w-]+\.[A-Za-z0-9]{1,6})(?![\w\/(])/g)) {
+      const name = file.split('/').pop();
+      if (!touched.includes(file) && !touched.includes(name)) missing.add(file);
+    }
+  }
+  return [...missing];
+}
+
 function checkVerificationReply(request, calls, finalAttempt = false, text = '') {
   if (request.unfinishedVerification && calls.length === 0) {
     throw repairableError('The configured test is still failing. Request a tool to investigate or edit the implementation.');
@@ -1711,11 +1942,58 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
       said.length <= 300 && !said.includes('\n\n') && announces) {
     throw repairableError('This reply announces a next step but requests no tool, so Claude Code would end the session before that step. Request the tool for it now (an EDIT frame for an edit), or give a final answer that reports the outcome or a concrete blocker.');
   }
+  // Z20: Muse can do the task in its own code sandbox, a different computer, and
+  // report that work on the first reply (Terminal-Bench, December 1: "The regex
+  // is saved in /app/regex.txt and verified against 39 test cases"; "/app contains
+  // only regex.txt (left over from the previous task)"). Nothing has run on this
+  // project's machine yet. Ask once to use the tools, with no offer to resend.
+  if (!finalAttempt && calls.length === 0 && request.untouched && request.choice.type === 'auto' &&
+      request.validators?.size && claimsWork(answered(said))) {
+    throw repairableError('No tool has run in this task yet, so nothing has been checked, searched, created or tested on this project\'s machine. Anything run in your own sandbox happened on a different computer that does not have this project\'s files. Do the task with the listed tools now (Claude Code runs them on this project\'s machine): reply with the first tool call.');
+  }
+  // Z26: later in a session Muse can still finish a heavy task in its own sandbox
+  // and report the files there as done (Terminal-Bench torch-pipeline-parallelism:
+  // "Done. /app/pipeline_parallel.py implements ..."). A final answer that says
+  // it created or changed a file no tool in this session touched gets one repair
+  // asking for the file itself. Muse only (request.sandboxBot): for other bots the
+  // check would misread compacted or resumed sessions.
+  if (!finalAttempt && calls.length === 0 && request.sandboxBot && request.choice.type === 'auto' &&
+      request.validators?.has('Write')) {
+    const missing = sandboxFiles(answered(said), request.touchedText ?? '');
+    if (missing.length) {
+      throw repairableError('Nothing in this session has written ' + missing.slice(0, 3).join(', ') +
+        ': no tool call here touched ' + (missing.length > 1 ? 'them' : 'it') + ', so a file made in your own sandbox is not on this project\'s machine. ' +
+        'Send ' + (missing.length > 1 ? 'each file' : 'it') + ' now with a Write call (or as WRITE path, then the file in one fenced code block, then END), one file per reply, or request the tool calls that create it here.');
+    }
+  }
+  // Z15: LLAMA_PROD often answers an issue in prose on a session's first reply, before
+  // anything is read (SWE-bench, December 1: 3 of 10 sessions ended that way). In a coding
+  // session that answer is a guess about code nobody has opened, and it ends the session.
+  // Ask once to look first. A reply that needs no files may come back unchanged and is then
+  // final; short replies and questions back to the user are left alone.
+  if (!finalAttempt && calls.length === 0 && request.untouched && request.choice.type === 'auto' &&
+      request.validators?.has('Read') && answered(said).length >= 200 && !(answered(said).length < 600 && /\?\s*$/.test(answered(said)))) {
+    throw repairableError('Nothing in this project has been opened yet, and this reply would end the session. If the request concerns this project (a bug report, an issue, a change, or how something here works), start now: request a tool to find and read the relevant code, then act on the request. If it needs no files at all, send the same answer again.');
+  }
   // One reminder only. A second text reply is accepted as the final answer,
   // except that untested edits after a failing test run that same test.
   const unfinished = typeof request.unfinished === 'object' ? request.unfinished.message : request.unfinished;
   // After a filtered pass the gateway runs the files unfiltered itself (rerunInsteadOfClaim) rather than asking.
   if (unfinished && calls.length === 0 && !finalAttempt && !request.unfinished?.widen) throw repairableError(unfinished);
+  // Z27: LLAMA_PROD often ends a session on a long reply that plans more work and
+  // requests no tool (Terminal-Bench on z26, December 1: 8 of 20 sessions, all failed, for
+  // example "The test results indicate that both tests failed. Let's investigate the
+  // issue." after a test script that exits 0 on failure). The short-reply check above
+  // misses these, and Claude Code ends the session on them. Ask once for the tool; the
+  // second reply is final either way. In the bench logs no passing session ended on such a reply.
+  const plan = calls.length === 0 && !finalAttempt && request.choice.type === 'auto' && request.validators?.size &&
+    request.taskUsedTools && answered(said).match(plansNext);
+  if (plan) {
+    throw repairableError('This reply plans more work ("' + plan[0].trim() + '") but requests no tool. A reply with no tool call ends ' +
+      'Claude Code\'s turn, so that step would not happen' + (/\x60\x60\x60/.test(said) ? ', and code shown in a code block is not applied' : '') + '. ' +
+      'If the task is not finished, request the tool for the next step now (WRITE path, the file in one fenced code block, then END for a whole file; ' +
+      'an EDIT frame or an Edit call for a change; a Bash call to run something). If you cannot go further, give a final answer that says what is unfinished and why.');
+  }
 }
 
 // A final claim about untested edits becomes the native run of the test
@@ -1900,11 +2178,11 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   // A repeated END after a complete frame carries no source. Keep the first.
   let unwrapped = fence ? fence[2].trim() : original;
   // A stray END line after a JSON reply carries nothing.
-  if (!/^[ \t]*(?:EDIT|REPLACE)[ \t]/m.test(unwrapped)) unwrapped = unwrapped.replace(/\r?\n[ \t]*END[ \t]*$/, '').trim();
+  if (!/^[ \t]*(?:EDIT|REPLACE|WRITE)[ \t]/m.test(unwrapped)) unwrapped = unwrapped.replace(/\r?\n[ \t]*END[ \t]*$/, '').trim();
   const trimmed = /^[ \t]*(?:EDIT|REPLACE)[ \t]+\S+[ \t]+\d+/m.test(unwrapped)
     ? unwrapped.replace(/^END(?:[ \t]+END)+[ \t]*$/gm, 'END')
       .replace(/^(END(?:[ \t]+\S+)?)[ \t]*(?:\r?\n[ \t]*END[ \t]*)+$/gm, '$1')
-    : unwrapped;
+    : envelopBareCalls(unwrapped);
   if (!trimmed) throw repairableError('Meta AI returned no content.');
   // Consumer WhatsApp supplies no tokenizer counts. These are estimates, not billing data.
   const usage = {input_tokens: Math.ceil((request.fullChars ?? request.prompt.length) / 4), output_tokens: Math.ceil(raw.length / 4)};
@@ -1956,7 +2234,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
           try { obj = parseWrappedLineFrame(trimmed); }
           catch {
             obj = matchedTurn && request.choice.type === 'auto' && !request.editFiles
-              ? parseFirstReadOnlyCall(trimmed) ?? firstExplainedEdit(trimmed)
+              ? parseFirstReadOnlyCall(trimmed) ?? firstExplainedEdit(trimmed) ?? firstWriteFrame(trimmed, request)
               : undefined;
             if (!obj) obj = parseLiteralEditString(trimmed);
           }
@@ -1968,7 +2246,7 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
     // A plain answer can only finish a turn. It can never request a tool or
     // bypass validation for a reply that looks like the tool protocol.
     const startsWithJson = /^(?:\{|\[(?![^\]\n]+\](?:\(|\[)))/.test(trimmed);
-    const hasProtocolMarkers = /^[ \t]*(?:EDIT[ \t]+\S+[ \t]+\S+|FILE:[ \t]*\S|(?:REPLACE|FILE)[ \t]+\d|<<<(?:FILE|OLD|NEW|END)>|\x60{3,}json\b)|"(?:request_id|tool_use)"|"content"\s*:/im.test(trimmed);
+    const hasProtocolMarkers = /^[ \t]*(?:EDIT[ \t]+\S+[ \t]+\S+|WRITE[ \t]+\S+[ \t]*$|FILE:[ \t]*\S|(?:REPLACE|FILE)[ \t]+\d|<<<(?:FILE|OLD|NEW|END)>|\x60{3,}json\b)|"(?:request_id|tool_use)"|"content"\s*:/im.test(trimmed);
     // Meta AI's agent backend sometimes tries to run the listed tools itself,
     // fails, and answers that they are unavailable. Claude Code runs them.
     if (matchedTurn && !finalAttempt && request.choice.type === 'auto' && request.validators?.size &&
@@ -1976,11 +2254,31 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
       throw repairableError('The listed tools are available: Claude Code runs them when you request them. Reply with the next tool call as JSON (or an EDIT frame), not with an answer that tools are unavailable.');
     }
     if (matchedTurn && !request.editFiles && ['auto', 'none'].includes(request.choice.type) && !startsWithJson && !hasProtocolMarkers) {
-      checkVerificationReply(request, [], finalAttempt, trimmed);
-      return rerunInsteadOfClaim(request, [], finalAttempt, usage, [{type: 'text', text: original}]) ??
-        assistantMessage(request.model, [{type: 'text', text: original}], usage);
+      const accept = last => {
+        checkVerificationReply(request, [], last, trimmed);
+        return rerunInsteadOfClaim(request, [], last, usage, [{type: 'text', text: original}]) ??
+          assistantMessage(request.model, [{type: 'text', text: original}], usage);
+      };
+      try { return accept(finalAttempt); }
+      catch (error) {
+        // Z17: a reminder (run the tests, look at the code first, request the
+        // announced step) rejects an answer that a final attempt would accept.
+        // If the repair comes back unusable, the gateway keeps this answer rather
+        // than failing the turn (SWE-bench, December 1: LLAMA_PROD answered "run
+        // the tests" with a call to a tool named Test, and the session ended on
+        // an API error with its edit made).
+        if (error.repairable && !finalAttempt) { try { error.fallback = accept(true); } catch {} }
+        throw error;
+      }
     }
-    throw repairableError('Meta AI did not return complete protocol JSON or a code frame.');
+    // Z19: say so when a JSON string holds unescaped double quotes (LLAMA_PROD
+    // sent the same broken Edit three times after the generic message).
+    if (unescapedQuote(trimmed)) {
+      throw repairableError('The JSON in the reply is invalid: a string value contains unescaped double quotes. Write each " inside a string as \\", or send an edit as an EDIT frame, which needs no escaping.' +
+        (/"name"\s*:\s*"Write"/.test(trimmed) ? WRITE_HINT : ''));
+    }
+    throw repairableError('Meta AI did not return complete protocol JSON or a code frame.' +
+      (/"name"\s*:\s*"Write"/.test(trimmed) && request.validators?.has('Write') ? WRITE_HINT : ''));
   }
   // The bot may omit the application ID only after WhatsApp has matched the
   // reply to the pending outbound message. An explicit stale ID always fails.
@@ -2008,6 +2306,14 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
   if (matchedTurn && request.choice.type === 'auto' && !request.editFiles &&
       Array.isArray(obj) && obj.length > 0 && obj.every(block => block?.type === 'tool_use')) {
     obj = {content: obj};
+  }
+  // Z17: in a reply whose first block is a tool call, Muse sometimes drops
+  // "type" from a later one ({"name":"Bash","input":{...}}; 2 of 364 SWE-bench
+  // replies on December 1). A block with a tool's name and an input object is a call.
+  if (Array.isArray(obj?.content) && obj.content[0]?.type === 'tool_use') {
+    obj.content = obj.content.map(block => block && typeof block === 'object' && block.type === undefined &&
+      typeof block.name === 'string' && request.validators?.has(block.name) &&
+      block.input && typeof block.input === 'object' && !Array.isArray(block.input) ? {type: 'tool_use', ...block} : block);
   }
   // Meta AI sometimes requests an edit in the transcript's own display form,
   // changed_lines {before, after}. That is a search and replace: map it to
@@ -2056,7 +2362,15 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
     if (b?.type !== 'tool_use') throw repairableError('Meta AI returned an unknown content block or tool.');
     const lineEdit = hasLineEdit && b.name === 'EditLines';
     const name = lineEdit ? 'Edit' : b.name;
-    if (!request.validators.has(name)) throw repairableError('Meta AI returned an unknown content block or tool.');
+    if (!request.validators.has(name)) {
+      // Z19: name the tool and list the real ones (LLAMA_PROD called "Test",
+      // "Shell" and "Read File" and repeated the call after the generic message).
+      const tools = [...request.validators.keys()].filter(tool => tool !== 'EditLines');
+      throw repairableError(typeof name === 'string' && name && tools.length
+        ? 'Meta AI called a tool that does not exist (' + JSON.stringify(name.slice(0, 40)) + '). The tools are ' +
+          tools.slice(0, 16).join(', ') + '.' + (tools.includes('Bash') ? ' Run commands and tests with Bash.' : '')
+        : 'Meta AI returned an unknown content block or tool.');
+    }
     let input;
     try { input = lineEdit ? resolveLineEdit(b.input, request, finalAttempt) : b.input; }
     catch (error) {
@@ -2105,7 +2419,32 @@ function parseReplyBlocks(raw, request, {matchedTurn = false, finalAttempt = fal
         const {description, ...readInput} = input;
         input = readInput;
       }
-      if (!validate(input)) throw repairableError('Meta AI supplied invalid arguments for ' + name + '. Match the tool input schema.');
+      // Z17: LLAMA_PROD names Read's file as Grep and Glob do ("path"), and a
+      // repair that only says "match the schema" brought the same call back
+      // (SWE-bench, December 1). Read has no other path field.
+      if (name === 'Read' && typeof input?.path === 'string' && input.file_path === undefined) {
+        const {path: file_path, ...readInput} = input;
+        input = {file_path, ...readInput};
+      }
+      // Z17: LLAMA_PROD gives Read the line range its EDIT frames use
+      // (start_line and end_line, or start_line with limit) and sent the same call
+      // back after a repair (SWE-bench, December 1: two sessions ended on it).
+      // Z18: also from line 0 (LLAMA_PROD, "start_line": 0, "end_line": 2000).
+      if (name === 'Read' && Number.isSafeInteger(input?.start_line) && input.start_line >= 0 && input.offset === undefined) {
+        const {start_line, end_line, ...readInput} = input;
+        const offset = Math.max(1, start_line);
+        const limit = readInput.limit ?? (Number.isSafeInteger(end_line) && end_line >= offset ? end_line - offset + 1 : undefined);
+        input = {...readInput, offset, ...(limit === undefined ? {} : {limit})};
+      }
+      if (!validate(input)) {
+        // Name what is wrong, so the repair can fix that field.
+        const problems = (validate.errors ?? []).slice(0, 3).map(error =>
+          error.keyword === 'additionalProperties' ? 'unknown field ' + error.params.additionalProperty
+            : error.keyword === 'required' ? 'missing field ' + error.params.missingProperty
+              : (error.instancePath.slice(1) || 'input') + ' ' + error.message);
+        throw repairableError('Meta AI supplied invalid arguments for ' + name +
+          (problems.length ? ' (' + problems.join('; ') + ')' : '') + '. Match the tool input schema.');
+      }
     }
     // Very short targeted reads hide the surrounding function and lead to
     // edits of unseen lines; very long ones force early compaction. Shape native Read

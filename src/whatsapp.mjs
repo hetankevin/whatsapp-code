@@ -8,7 +8,36 @@ import QRCode from 'qrcode';
 import { extendChain, extractText, GatewayError, mayBeRewritten, parseReply } from './protocol.mjs';
 
 const MUSE = '1807055946647697@bot';
-const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.';
+const GENERATION_RETRY_DELAYS = [10000, 25000];
+// Z23: as an agent, Muse carries out a request with its own sandbox and reports
+// it done ("Done. I created hello.txt..."), whatever the instructions say about
+// tools. Asked to write the session's next turn as text, it writes the call.
+const MUSE_FRAME = 'This is a text-writing task, not a request to act. Below is the current state of a Claude Code session on someone else\'s computer. ' +
+  'Write the next assistant turn of that session, as JSON text in the format the instructions below specify (normally one tool_use block), or the final answer once the tool results show the work is done. ' +
+  'Do not carry out the session\'s request yourself and do not run anything; Claude Code will execute the turn you write.\n\n';
+const MUSE_FORMAT = '\n\nReply format for this chat: put your entire reply inside one fenced code block (```), with nothing before or after it.' +
+  // Z20: Muse ran Terminal-Bench tasks in its own sandbox and reported that work
+  // (December 1: 4 of 5 tasks). Say where the project is.
+  ' This project is on another machine, reachable only through the listed tools, which Claude Code runs there. Your own code sandbox and tasks run on a different computer without this project\'s files, so do not use them for this work.';
+// Z16: the shared bot chat still holds the previous session's task, and LLAMA_PROD
+// can carry it over (SWE-bench, December 1: 2 of 17 sessions began by working on
+// the previous task's files). A full view sent after another session says so.
+const NEW_TASK = 'NEW TASK. Earlier messages in this chat belong to other tasks, which are finished. Their files, issues and tool results do not apply here. Work only on the task below.\n\n';
+
+// Z29: LLAMA_PROD answers the last thing it reads, and the reply format comes
+// before ~20k characters of payload that end with the user's message. On
+// SWE-bench (December 1), 21 of 41 LLAMA sessions ended on their first request:
+// prose about the issue or code for the user to apply, twice, and two of them
+// answered the previous task's issue. Repeat the format after the request.
+const REPLY_NOW = '\n\nREPLY NOW to the CURRENT REQUEST above. Earlier tasks in this chat are finished; work only on this one. ' +
+  'If it concerns this project and is not verified done, your whole reply is one tool call in the JSON format given above ' +
+  '(or an EDIT frame, when the instructions offer one), with nothing before or after it. ' +
+  'Do not show code for someone else to apply: request the tool that reads, edits or runs it. ' +
+  'Reply in plain text only to report a verified result, explain a blocker, or answer a question that needs no project file.';
+
+// Delta mode is on unless WA_DELTA=0: in the matched comparison on Muse it scored the same
+// (25 of 26 each) with 4.6 times less text sent and sessions about 25 percent faster.
+export const deltaMode = () => process.env.WA_DELTA !== '0';
 
 // Reply metadata that can show which model or mode answered. Diagnostics only.
 export function botMeta(message, depth = 0) {
@@ -32,12 +61,75 @@ export function botMeta(message, depth = 0) {
   return null;
 }
 
+// Z22: since about 12:15 EST on December 1 Muse runs as an agent ("hatch"). Its
+// reply arrives as a first message and inner edits, with no final edit; the
+// end of its turn is an agent.status event (activity "online") synced to the
+// chat's root message. Returns that activity, or undefined.
+export function museActivity(message) {
+  const data = message?.protocolMessage?.aiMetadataOperation?.hatchMetadataSync?.data;
+  if (typeof data !== 'string') return;
+  try {
+    const event = JSON.parse(Buffer.from(data, 'base64').toString('utf8'))?.payload;
+    return event?.event === 'agent.status' ? event.payload?.activity_code : undefined;
+  } catch { return; }
+}
+
 // Transport send errors that mean the message never left this device.
 const CONNECTION_LOST = /use of closed network connection|failed to write frame|websocket (?:is )?not connected|not connected|broken pipe|connection reset|WhatsApp is not ready/i;
 
+// Z30: one WhatsApp connection serving several bot chats, so Muse can run beside
+// Meta AI (LLAMA_PROD or CLIPPY, which share one chat). Each WhatsApp instance
+// keeps its own pending request, timers, capabilities and reply log; events are
+// routed by the bot that sent them, and instances for the same bot share that
+// chat's delta-mode state.
+export class SharedTransport {
+  constructor({root, stateDir, bots}) {
+    this.instances = [];
+    this.active = new Map();
+    this.chats = new Map();
+    this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
+      env: {...process.env, WA_STATE_DIR: stateDir, WA_BOT_JID: [...new Set(bots)].join(','),
+        ...(deltaMode() ? {WA_BOT_SESSION: 'task'} : {})},
+      stdio: ['pipe', 'pipe', 'inherit']
+    });
+    this.child.on('error', e => this.failAll(`Transport could not start: ${e.message}. Run npm run build.`));
+    this.child.on('exit', () => this.failAll('WhatsApp transport exited. Restart the gateway.'));
+    this.child.stdin.on('error', () => this.failAll('WhatsApp transport input closed.'));
+    const lines = createInterface({input: this.child.stdout});
+    let chain = Promise.resolve();
+    lines.on('line', line => { chain = chain.then(() => this.dispatch(JSON.parse(line))).catch(e => this.failAll(e.message)); });
+  }
+  attach(instance) {
+    this.instances.push(instance);
+    if (!this.chats.has(instance.target)) this.chats.set(instance.target, {});
+    return this.chats.get(instance.target);
+  }
+  failAll(message) { for (const instance of this.instances) instance.fail(message); }
+  async dispatch(e) {
+    if (e.event === 'message') {
+      // The instance that last sent to this bot owns its replies (LLAMA and CLIPPY never run at once).
+      const instance = this.active.get(e.bot) ?? this.instances.find(i => i.target === e.bot);
+      return instance?.event(e);
+    }
+    if (e.event === 'error' && e.id) return this.instances.find(i => i.pending?.id === e.id)?.event(e);
+    if (e.event === 'warning') return this.instances[0]?.event(e);
+    if (e.event === 'pairing') {  // one pairing page and QR print; every port reports the state
+      await this.instances[0]?.event(e);
+      for (const other of this.instances.slice(1)) Object.assign(other, {status: this.instances[0].status, pairingCode: this.instances[0].pairingCode});
+      return;
+    }
+    for (const instance of this.instances) await instance.event(e);
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.child.stdin.end(); this.child.kill('SIGTERM');
+  }
+}
+
 export class WhatsApp {
   constructor({root, stateDir, timeout = 120000, quietAfter = 60000, cooldown = 20 * 60000,
-    maxCooldown = 4 * 3600000, fallback = process.env.WA_FALLBACK !== '0'}) {
+    maxCooldown = 4 * 3600000, fallback = process.env.WA_FALLBACK !== '0', transport, target, caps, replyLog}) {
     // Meta AI's CLIPPY backend (the default) can stop answering an account
     // for a while after heavy use: under an hour after a burst, several hours
     // after a heavy day. When a prompt gets no bot event at all for
@@ -55,14 +147,23 @@ export class WhatsApp {
     // is new (see prepare's deltaPrompt and plan below). this.chat records which
     // Claude Code session it continues, how much of that transcript it has seen,
     // and the chain hash at that point.
-    this.delta = process.env.WA_DELTA === '1';
-    this.chat = null;
+    this.delta = deltaMode();
     this.ready = false;
     this.stateDir = stateDir;
     this.timeout = timeout;
     this.status = 'connecting';
+    this.caps = caps;
+    this.replyLog = replyLog;
+    if (transport) {
+      this.transport = transport;
+      this.target = target;
+      this.child = transport.child;
+      this.shared = transport.attach(this);
+      return;
+    }
+    this.chat = null;
     this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
-      env: {...process.env, WA_STATE_DIR: stateDir, ...(process.env.WA_DELTA === '1' ? {WA_BOT_SESSION: 'task'} : {})},
+      env: {...process.env, WA_STATE_DIR: stateDir, ...(deltaMode() ? {WA_BOT_SESSION: 'task'} : {})},
       stdio: ['pipe', 'pipe', 'inherit']
     });
     this.child.on('error', e => this.fail(`Transport could not start: ${e.message}. Run npm run build.`));
@@ -73,6 +174,11 @@ export class WhatsApp {
     let chain = Promise.resolve();
     lines.on('line', line => { chain = chain.then(() => this.event(JSON.parse(line))).catch(e => this.fail(e.message)); });
   }
+  // Delta-mode state of the bot chat: shared by the instances that use it (Z30).
+  get chat() { return (this.shared ??= {}).chat ?? null; }
+  set chat(value) { (this.shared ??= {}).chat = value; }
+  get lastOwner() { return (this.shared ??= {}).lastOwner; }
+  set lastOwner(value) { (this.shared ??= {}).lastOwner = value; }
   fail(message) {
     this.ready = false; this.status = message;
     console.error(message);
@@ -85,10 +191,14 @@ export class WhatsApp {
     if (e.event === 'pairing') {
       if (e.status === 'code') {
         this.status = 'scan QR in ' + path.join(this.stateDir, 'pairing.html');
+        this.pairingCode = e.code;
         const image = await QRCode.toDataURL(e.code, {width: 360, margin: 3});
+        console.error('\nLink WhatsApp: on your phone open WhatsApp → Settings → Linked devices → Link a device, and scan:\n' +
+          await QRCode.toString(e.code, {type: 'terminal', small: true}));
         await this.pairingPage(`<h1>Link WhatsApp</h1><p>On your phone: WhatsApp → Settings → Linked devices → Link a device.</p><img src="${image}" alt="WhatsApp pairing QR"><p>This links the local whatsapp-code client to your account. The app processes only Meta AI replies, though a linked device has account-level access. Keep this page private.</p>`);
         console.error(`Pairing QR ready: ${path.join(this.stateDir,'pairing.html')}`);
       } else {
+        this.pairingCode = undefined;
         this.status = 'pairing ' + e.status + (e.error ? ': ' + e.error : '');
         console.error(this.status);
         await this.pairingPage(`<h1>Pairing ${e.status === 'success' ? 'complete' : 'ended'}</h1><p>Check the gateway terminal for connection status. Restart npm start if pairing expired.</p>`);
@@ -96,10 +206,13 @@ export class WhatsApp {
       return;
     }
     if (e.event === 'ready') {
-      this.ready = true; this.status = 'ready'; this.bot = e.bot;
+      if (this.target && !(e.serving ?? [e.bot]).includes(this.target)) return this.fail(this.target === MUSE
+        ? 'Muse is not available on this WhatsApp account yet: open the Muse chat once on your phone, then restart the gateway.'
+        : `The transport does not serve ${this.target}.`);
+      this.ready = true; this.status = 'ready'; this.bot = this.target ?? e.bot; this.pairingCode = undefined;
       if (this.pending?.awaitingReconnect) this.resendInterrupted(this.pending);
       await this.pairingPage('<h1>WhatsApp connected</h1><p>You can close this page and start whatsapp-code.</p>');
-      console.error(`WhatsApp ready (${e.bot}).` + (this.disconnectedAt ? ` Reconnected after ${((Date.now() - this.disconnectedAt) / 1000).toFixed(1)} s.` : ''));
+      console.error(`WhatsApp ready (${this.bot}).` + (this.disconnectedAt ? ` Reconnected after ${((Date.now() - this.disconnectedAt) / 1000).toFixed(1)} s.` : ''));
       this.disconnectedAt = 0;
       return;
     }
@@ -111,6 +224,7 @@ export class WhatsApp {
       console.error(`WhatsApp disconnected at ${new Date().toISOString()}; waiting for the transport to reconnect.`);
       return;
     }
+    if (e.event === 'warning') { console.error(e.error); return; }
     if (['fatal','logged_out'].includes(e.event)) return this.fail(e.error ?? e.event);
     if (e.event === 'error') {
       if (!e.id) this.fail(e.error);
@@ -140,14 +254,60 @@ export class WhatsApp {
     // at a time; take the first reply chain that starts after this send.
     const museStart = p && this.bot === MUSE && !p.messageIds.size && e.edit === 'first' && !e.edit_target;
     // Match the original sent message; never route another chat/turn into this request.
-    if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) return this.logUnmatched(e);
+    if (!p || (!museStart && e.target !== p.id && !p.messageIds.has(e.edit_target))) {
+      // Z26: while Muse's agent reports it is working, keep the request open
+      // (up to museMaxWait from the send): on heavy tasks it can work in its own
+      // sandbox for minutes before it answers, and the request used to time out.
+      // Z28: a working signal holds the request until museMaxWait, not for one more
+      // timeout. The agent reports when it starts and about two minutes in, then can be
+      // silent for minutes (Terminal-Bench on z26: two answers came 171 s and 210 s after
+      // the last signal, after the 504). If it goes idle without answering, the normal wait applies.
+      const activity = this.bot === MUSE ? museActivity(e.message) : undefined;
+      const idle = activity === 'online' && !p?.museLast;
+      if (p && p.sentAt && (['working', 'responding'].includes(activity) || idle)) {
+        const left = p.sentAt + (this.museMaxWait ?? 540000) - Date.now();
+        if (left > 0) {
+          clearTimeout(p.timer);
+          p.timer = setTimeout(() => p.reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)),
+            idle ? Math.min(this.timeout ?? 120000, left) : left);
+        }
+      }
+      // Z22: Muse's agent is idle again after its reply: that reply is final.
+      if (p && this.bot === MUSE && p.museLast && activity === 'online') {
+        this.logUnmatched(e);
+        const last = p.museLast;
+        clearTimeout(p.museDone);
+        p.museDone = setTimeout(() => {
+          if (this.pending === p && p.museLast === last) {
+            this.event({event: 'message', id: last.id + '.final', target: last.target, edit: 'last', edit_target: last.id, message: last.message});
+          }
+        }, this.museSettle ?? 1500);
+        return;
+      }
+      // Z20: Muse can start a task of its own instead of replying ("A task is
+      // waiting for your review."); the request then timed out with no reply.
+      if (p && this.bot === MUSE && p.request.validators?.size &&
+          /^\s*A task is waiting for your review\b/i.test(extractText(e.message, true) ?? '')) {
+        this.logUnmatched(e);
+        const error = new GatewayError('You started a task in your own environment. It runs on a different computer without this project\'s files, and nothing it does reaches this project. Do not use it: request the listed tools instead (Claude Code runs them on this project\'s machine). If that task already wrote files this project needs, send each one with a Write call (or as WRITE path, then the file in one fenced code block, then END).', 502);
+        error.repairable = true;
+        p.lastError = error;
+        clearTimeout(p.settle);
+        return this.repairOrReject(p);
+      }
+      return this.logUnmatched(e);
+    }
     p.messageIds.add(e.id);
     clearTimeout(p.quiet);
     if (!p.standard) this.silences = 0;
     // A newer edit supersedes any quiet-period candidate. Explicit first
     // and inner edits are still being composed, so wait for the final event.
     clearTimeout(p.settle);
-    if (['first', 'inner'].includes(e.edit)) return;
+    if (['first', 'inner'].includes(e.edit)) {
+      // Z22: keep Muse's latest text until its agent reports the turn is over.
+      if (this.bot === MUSE) { p.museLast = e; clearTimeout(p.museDone); }
+      return;
+    }
     const text = extractText(e.message, Boolean(p.request.editFiles || p.request.useVerificationContext || p.request.preserveCodeBlocks));
     const final = ['last', 'full'].includes(e.edit);
     if (!text && !final) return;
@@ -167,6 +327,8 @@ export class WhatsApp {
         error.generationFailure = true;
         throw error;
       }
+      // Z26: claims about files made outside this session are checked for Muse.
+      if (this.bot === MUSE) p.request.sandboxBot = true;
       reply = parseReply(text, p.request, {matchedTurn: true, finalAttempt: p.repairCount >= 1,
         botTools: botMeta(e.message)?.infra?.toolsUsed ?? []});
     }
@@ -184,7 +346,7 @@ export class WhatsApp {
   // Opt-in private diagnostics for local debugging only. Replies can contain
   // source and prompts, so the file is created with owner-only permissions.
   logReply(p, text, edit, reply, error, message) {
-    const file = process.env.WA_REPLY_LOG;
+    const file = this.replyLog ?? process.env.WA_REPLY_LOG;
     if (!file || !path.isAbsolute(file)) return;
     const record = {time: new Date().toISOString(), request: p.request.requestId, attempt: p.repairCount,
       edit: edit ?? null, prompt_chars: p.prompt?.length, tools: [...(p.request.validators?.keys() ?? [])],
@@ -196,11 +358,11 @@ export class WhatsApp {
   // Bot messages that answer no pending request (for example a notice sent
   // on its own). Logged only with WA_REPLY_LOG; never routed to a request.
   logUnmatched(e) {
-    const file = process.env.WA_REPLY_LOG;
+    const file = this.replyLog ?? process.env.WA_REPLY_LOG;
     if (!file || !path.isAbsolute(file)) return;
     const record = {time: new Date().toISOString(), unmatched: true, edit: e.edit ?? null, target: e.target ?? null,
       kinds: Object.keys(e.message ?? {}),
-      meta: botMeta(e.message), text: extractText(e.message, true)};
+      meta: botMeta(e.message), ...(museActivity(e.message) ? {activity: museActivity(e.message)} : {}), text: extractText(e.message, true)};
     try { appendFileSync(file, JSON.stringify(record) + '\n', {mode: 0o600}); } catch {}
   }
   resendInterrupted(p) {
@@ -213,10 +375,25 @@ export class WhatsApp {
   repairOrReject(p) {
     if (this.pending !== p) return;
     const error = p.lastError;
-    if (error?.generationFailure && !p.retriedGeneration) {
-      p.retriedGeneration = true;
-      console.error('Meta AI could not generate a response; retrying that prompt once.');
-      return this.sendPrompt(p, p.prompt);
+    // Z21: Meta AI's "There was a problem generating a response" comes in bursts
+    // that mostly clear within 5-40 s (November 14-December 1: 19 bursts; a
+    // LLAMA Terminal-Bench session ended on four failures in 13 s). Retry twice,
+    // after a pause, well inside Claude Code's request timeout.
+    const delays = this.generationRetryDelays ?? GENERATION_RETRY_DELAYS;
+    if (error?.generationFailure && (p.generationRetries ?? 0) < delays.length) {
+      const delay = delays[p.generationRetries ?? 0];
+      p.generationRetries = (p.generationRetries ?? 0) + 1;
+      console.error(`Meta AI could not generate a response; retrying that prompt in ${delay / 1000} s.`);
+      if (!delay) return this.sendPrompt(p, p.prompt);
+      clearTimeout(p.generationRetry);
+      p.generationRetry = setTimeout(() => { if (this.pending === p) this.sendPrompt(p, p.prompt); }, delay);
+      return;
+    }
+    // Z17: an answer a reminder rejected stands if the repair is unusable.
+    if (error?.fallback) p.fallback = error.fallback;
+    if (p.repairCount >= 1 && p.fallback) {
+      console.error('Meta AI repair unusable; keeping the answer the reminder rejected.');
+      return p.resolve(p.fallback);
     }
     if (!error?.repairable || p.repairCount >= 1) return p.reject(error);
     const repair = error.staleRequest
@@ -248,6 +425,8 @@ export class WhatsApp {
     p.prompt = prompt;
     p.id = '3EB0' + randomBytes(10).toString('hex').toUpperCase();
     p.messageIds.clear();
+    p.museLast = undefined;
+    clearTimeout(p.museDone);
     p.sentAt = Date.now();
     const standard = Date.now() < this.standardUntil;
     p.standard = standard;
@@ -271,10 +450,13 @@ export class WhatsApp {
     }
     // Muse's text outside code is rewritten into WhatsApp formatting (* and _
     // change), which corrupts code and JSON; inside a fence it arrives intact.
-    const sent = this.bot === MUSE && p.request.validators?.size ? prompt + MUSE_FORMAT : prompt;
+    const sent = this.bot === MUSE ? (p.request.validators?.size ? MUSE_FRAME + prompt + MUSE_FORMAT : prompt) :
+      p.request.validators?.size && !p.request.textOnly && p.request.choice?.type !== 'none' ? prompt + REPLY_NOW : prompt;
     // null: the default bot chat, untagged (delta mode's task conversation).
     const session = p.session === undefined ? p.request.sessionKey : p.session;
-    const message = {id, prompt: sent, ...(session ? {session} : {}), ...(standard ? {caps: 'none'} : {})};
+    const caps = standard ? 'none' : this.caps;
+    const message = {id, prompt: sent, ...(session ? {session} : {}), ...(caps ? {caps} : {}), ...(this.target ? {bot: this.target} : {})};
+    this.transport?.active.set(this.target, this);
     this.child.stdin.write(JSON.stringify(message)+'\n', err => {
       if (err && this.pending === p && p.id === id) p.reject(err);
     });
@@ -304,7 +486,9 @@ export class WhatsApp {
     // First turn, another session in between, or a transcript that no longer
     // extends what the chat saw (native compaction, a resume): the full view.
     if (request.tooLong) throw request.tooLong;
-    return {prompt: request.prompt, session: null, owner: request.sessionKey, delta: false};
+    const other = this.lastOwner && this.lastOwner !== request.sessionKey;
+    this.lastOwner = request.sessionKey;
+    return {prompt: (other ? NEW_TASK : '') + request.prompt, session: null, owner: request.sessionKey, delta: false};
   }
   // After Meta's reply the chat has seen the transcript and that reply,
   // recorded the way Claude Code will send it back.
@@ -338,7 +522,8 @@ export class WhatsApp {
   }
   async close() {
     this.pending?.reject(new GatewayError('Gateway stopping.',503));
-    this.child.stdin.end(); this.child.kill('SIGTERM');
+    if (this.transport) this.transport.close();
+    else { this.child.stdin.end(); this.child.kill('SIGTERM'); }
     await rm(path.join(this.stateDir,'pairing.html'), {force:true});
   }
 }
