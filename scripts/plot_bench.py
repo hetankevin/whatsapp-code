@@ -48,6 +48,9 @@ THEMES = {
     'light': dict(card='#ffffff', title='#111110', ink='#262624', note='#7a7972', grid='#d4d3cd', mode=1),
     'dark': dict(card='#151514', title='#f2f1ec', ink='#e4e3dc', note='#9a998f', grid='#3a3a36', mode=2),
 }
+# Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
+SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent': 'Muse agent', 'muse-agent-nocaps': 'Muse agent, no reasoning flag',
+         'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse agent', 'muse-agent-nocaps': 'Muse agent, no reasoning flag', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 # Meta turned Muse into an agent at about 12:11-12:15 EST on December 1 (HANDOFF): its
 # runs after that are a different backend and are reported as their own arm.
@@ -195,20 +198,26 @@ def chart(bench, t):
     bars = [dict(name=m, detail=d, value=v, org=o, ours=False) for m, d, v, o, _ in PUBLISHED[bench]]
     for arm, (k, n) in ours(bench).items():
         if n >= MIN_N:
-            bars.append(dict(name=ARMS[arm] + (' (provisional)' if arm == 'clippy' else ''),
-                             detail=f'via WhatsApp · Claude Code · {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
+            bars.append(dict(name=SHORT[arm] + (' (provisional)' if arm == 'clippy' else ''),
+                             detail=f'via WhatsApp, {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
     bars.sort(key=lambda b: (-b['value'], b['ours']))
-    width, height, right = 1120, 640, 1096
+    width, right = 1120, 1096
     top, base = 128, 392          # the 100% line and the baseline
 
-    def reach(b):                 # horizontal extent of a bar's rotated two-line label
-        return 0.71 * max(len(b['name']) * 7.0, len(b['detail']) * 6.2 if b['detail'] else 0)
+    # Each label is one line (name, then the detail dimmed) at -45 degrees, so neighbours never share
+    # a line. Widths are estimated for browser sans fonts (GitHub draws these SVGs with system fonts).
+    def label_width(b):
+        return len(b['name']) * 7.6 + (len(b['detail']) + 3) * 6.6 if b['detail'] else len(b['name']) * 7.6
+    def reach(b):                 # the label's horizontal and vertical extent once rotated
+        return 0.71 * label_width(b)
     left = 32
     for _ in range(2):
         slot = (right - left) / len(bars)
-        left = max(32, reach(bars[0]) - slot / 2 + 12)
+        left = max(32, reach(bars[0]) - slot / 2 + 16)
     slot = (right - left) / len(bars)
     bar_w = min(46, slot * 0.7)
+    height = int(base + 46 + max(reach(b) for b in bars) + 28)
+    value_size = 14 if slot >= 58 else 12.5
     scale = (base - top) / 100
     parts = [symbols(dict.fromkeys(b['org'] for b in bars), t)]
     for frac in (0.25, 0.5, 0.75, 1):
@@ -227,13 +236,13 @@ def chart(bench, t):
             parts.append(f'<path d="M{x:.1f},{base} V{y + r:.1f} Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f} H{x + bar_w - r:.1f} '
                          f'Q{x + bar_w:.1f},{y:.1f} {x + bar_w:.1f},{y + r:.1f} V{base} Z" fill="{fill}"/>')
         weight = ' font-weight="700"' if b['ours'] else ''
-        parts.append(f'<text x="{cx:.1f}" y="{y - 9:.1f}" text-anchor="middle" font-size="14"{weight} fill="{t["ink"]}">{b["value"]:.1f}%</text>')
+        parts.append(f'<text x="{cx:.1f}" y="{y - 9:.1f}" text-anchor="middle" font-size="{value_size}"{weight} fill="{t["ink"]}">{b["value"]:.1f}%</text>')
         if ORGS[b['org']][0]:
             parts.append(f'<use href="#logo-{b["org"]}" x="{cx - 11:.1f}" y="{base + 12}" width="22" height="22"/>')
-        lines = [f'<tspan x="0" dy="0"{weight}>{esc(b["name"])}</tspan>']
+        spans = [f'<tspan{weight}>{esc(b["name"])}</tspan>']
         if b['detail']:
-            lines.append(f'<tspan x="0" dy="16" font-size="12" fill="{t["note"]}">{esc(b["detail"] if b["ours"] else "(" + b["detail"] + ")")}</tspan>')
-        parts.append(f'<text transform="translate({cx + 6:.1f},{base + 50}) rotate(-45)" text-anchor="end" font-size="13.5" fill="{t["ink"]}">{"".join(lines)}</text>')
+            spans.append(f'<tspan font-size="12" fill="{t["note"]}">  {esc(b["detail"] if b["ours"] else "(" + b["detail"] + ")")}</tspan>')
+        parts.append(f'<text transform="translate({cx + 5:.1f},{base + 46}) rotate(-45)" text-anchor="end" font-size="13.5" fill="{t["ink"]}">{"".join(spans)}</text>')
     parts.append(f'<line x1="{left - 8:.0f}" y1="{base}" x2="{right}" y2="{base}" stroke="{t["grid"]}"/>')
     legend = 'This work: Meta AI in WhatsApp, driving Claude Code'
     lw = len(legend) * 7.1
