@@ -69,6 +69,16 @@ def docker_turn():
         time.sleep(20)
 
 
+def standard_until(health):
+    """When the gateway's standard-backend fallback ends (epoch seconds; 0 when it is on CLIPPY).
+    /health reports it as an ISO time."""
+    value = health.get('standardUntil')
+    if not value:
+        return 0
+    from datetime import datetime
+    return datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
+
+
 def gateway_health(token, port):
     request = urllib.request.Request(f'http://127.0.0.1:{port}/health', headers={'x-api-key': token})
     with urllib.request.urlopen(request, timeout=10) as response:
@@ -161,10 +171,10 @@ def main():
         health = gateway_health(token, args.port)
         # CLIPPY: while the gateway answers from the standard backend (CLIPPY silent, usually its
         # quota), a task would run on LLAMA_PROD and not count; wait for CLIPPY instead.
-        while args.arm == 'clippy' and (health.get('standardUntil') or 0) > time.time() * 1000:
-            until = time.strftime('%H:%M', time.localtime(health['standardUntil'] / 1000))
+        while args.arm == 'clippy' and standard_until(health) > time.time():
+            until = time.strftime('%H:%M', time.localtime(standard_until(health)))
             print(f'waiting for CLIPPY (gateway on the standard backend until {until})', flush=True)
-            time.sleep(max(60, min(900, health['standardUntil'] / 1000 - time.time() + 30)))
+            time.sleep(max(60, min(900, standard_until(health) - time.time() + 30)))
             health = gateway_health(token, args.port)
         if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
             sys.exit(f'gateway is not ready for {args.arm}: {health}')
