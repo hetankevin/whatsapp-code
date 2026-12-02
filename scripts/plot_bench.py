@@ -197,8 +197,10 @@ def symbols(orgs, t):
 def chart(bench, t):
     bars = [dict(name=m, detail=d, value=v, org=o, ours=False) for m, d, v, o, _ in PUBLISHED[bench]]
     for arm, (k, n) in ours(bench).items():
-        if n >= MIN_N:
-            bars.append(dict(name=SHORT[arm] + (' (provisional)' if arm == 'clippy' else ''),
+        # The reasoning-flag A/B arm covers one block and is reported in the text: beside the
+        # all-blocks MUSE bar it would suggest a comparison the data does not support.
+        if n >= MIN_N and arm != 'muse-agent-nocaps':
+            bars.append(dict(name=SHORT[arm],
                              detail=f'via WhatsApp, {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
     bars.sort(key=lambda b: (-b['value'], b['ours']))
     width, right = 1120, 1096

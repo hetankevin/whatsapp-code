@@ -48,7 +48,7 @@ Measured with live Claude Code sessions, Meta AI as the only model, and independ
   <img alt="Terminal-Bench 2.1 scores: published agents and models, and Meta AI through this gateway" src="docs/img/bench-tb-light.svg">
 </picture>
 
-- **Public benchmarks (December 2026, in progress).** Before Meta's December 1 change, Muse solved 40 of 49 SWE-bench Verified tasks (82%), level with Meta's published 82.0% for Muse Spark 1.1 on the full set. Runs of the Muse agent and of CLIPPY are under way; the standard Llama backend trails far behind. Subsets: a fixed 50 of SWE-bench Verified, 30 of Terminal-Bench 2.1's 76 non-security tasks so far.
+- **Public benchmarks (December 2026, in progress).** Before Meta's December 1 change, Muse solved 40 of 49 SWE-bench Verified tasks (82%), level with Meta's published 82.0% for Muse Spark 1.1 on the full set. Meta AI's CLIPPY backend has solved 6 of its first 8 SWE-bench Verified tasks and 12 of 19 Terminal-Bench tasks, about as well as the Muse agent (22 of 37 Terminal-Bench tasks); the standard Llama backend trails far behind. Runs continue. Subsets: a fixed 50 of SWE-bench Verified, 30 of Terminal-Bench 2.1's 76 non-security tasks so far.
 - **Real bug fixes (November, CLIPPY).** 19 of 19 never-seen BugsJS bugs in Express, ESLint and hessian.js fixed on first contact, judged on the target tests and the whole suite.
 - **Multi-file and long work (November, CLIPPY).** 9 of 9 sealed upstream ESLint feature commits (2-5 files each, whole suite green), 8 of 8 multi-module tasks, and 2 of 2 eight-task sessions that compacted natively and resumed.
 
