@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { prepare, parseReply, extractText } from '../src/protocol.mjs';
 import { createGateway } from '../src/server.mjs';
-import { WhatsApp, museActivity } from '../src/whatsapp.mjs';
+import { WhatsApp, SharedTransport, museActivity } from '../src/whatsapp.mjs';
 
 const body = () => ({model:'meta-ai-whatsapp',max_tokens:1024,messages:[{role:'user',content:'Read example.txt'}],tools:[{name:'Read',description:'Read a file',input_schema:{type:'object',properties:{file_path:{type:'string'}},required:['file_path'],additionalProperties:false}}]});
 const reply = (r,content) => JSON.stringify({request_id:r.requestId,content});
@@ -564,6 +564,54 @@ test('LLAMA and CLIPPY: the reply format is repeated after the request; titles a
   assert.equal(send(title), 'PROMPT', 'no tools: unchanged');
   w.bot = '1807055946647697@bot';
   assert.doesNotMatch(send(prepare(body())), /REPLY NOW/, 'Muse keeps its own frame');
+});
+test('Z30: one transport serves Muse beside Meta AI; replies route by bot and sends name their bot', async () => {
+  const LLAMA = '867051314767696@bot', MUSE_JID = '1807055946647697@bot';
+  const {mkdtemp} = await import('node:fs/promises'); const {tmpdir} = await import('node:os');
+  const dir = await mkdtemp(tmpdir() + '/wa-z30-');
+  const writes = [];
+  const t = Object.assign(Object.create(SharedTransport.prototype), {instances: [], active: new Map(), chats: new Map(),
+    child: {stdin: {write: line => writes.push(JSON.parse(line))}}});
+  const llama = new WhatsApp({stateDir: dir, transport: t, target: LLAMA, caps: 'none', fallback: false});
+  const clippy = new WhatsApp({stateDir: dir, transport: t, target: LLAMA, fallback: false});
+  const muse = new WhatsApp({stateDir: dir, transport: t, target: MUSE_JID});
+  await t.dispatch({event: 'ready', bot: LLAMA, serving: [LLAMA, MUSE_JID]});
+  assert.deepEqual([llama.bot, clippy.bot, muse.bot, llama.ready && clippy.ready && muse.ready], [LLAMA, LLAMA, MUSE_JID, true]);
+  const results = {};
+  const start = (w, name) => {
+    const request = prepare({model: 'meta-ai-whatsapp', max_tokens: 64, messages: [{role: 'user', content: 'hello ' + name}]});
+    const p = {request, messageIds: new Set(), repairCount: 0, resolve: x => { results[name] = x; }, reject: e => { results[name] = e; }};
+    w.pending = p; w.sendPrompt(p, 'PROMPT ' + name); return p;
+  };
+  const text = s => ({conversation: JSON.stringify({content: [{type: 'text', text: s}]})});
+  const pl = start(llama, 'llama'), pm = start(muse, 'muse');
+  assert.deepEqual(writes.map(m => [m.bot, m.caps ?? null]), [[LLAMA, 'none'], [MUSE_JID, null]], 'each send names its bot; LLAMA declares no capabilities');
+  // The Meta AI reply reaches the LLAMA request while the Muse request stays open.
+  await t.dispatch({event: 'message', bot: LLAMA, id: 'a', target: pl.id, edit: 'full', message: text('from llama')});
+  assert.equal(results.llama?.content?.[0].text, 'from llama');
+  assert.equal(results.muse, undefined);
+  // A send error names its request and reaches only that instance.
+  await t.dispatch({event: 'error', id: pm.id, error: 'rate limited'});
+  assert.match(results.muse?.message ?? '', /rate limited/);
+  // LLAMA and CLIPPY share the Meta AI chat's delta state; Muse has its own.
+  llama.lastOwner = 'session-a';
+  assert.equal(clippy.lastOwner, 'session-a');
+  assert.equal(muse.lastOwner, undefined);
+  // CLIPPY sending next on that chat takes its replies, with the default capabilities.
+  llama.pending = null;
+  const pc = start(clippy, 'clippy');
+  assert.equal(writes.at(-1).caps, undefined);
+  await t.dispatch({event: 'message', bot: LLAMA, id: 'b', target: pc.id, edit: 'full', message: text('from clippy')});
+  assert.equal(results.clippy?.content?.[0].text, 'from clippy');
+  // Connection events reach every instance.
+  await t.dispatch({event: 'disconnected'});
+  assert.deepEqual([llama.ready, clippy.ready, muse.ready], [false, false, false]);
+  // A transport that does not serve an instance's bot fails that instance at ready.
+  const other = new WhatsApp({stateDir: dir, transport: t, target: '13135550002@s.whatsapp.net'});
+  await t.dispatch({event: 'ready', bot: LLAMA, serving: [LLAMA, MUSE_JID]});
+  assert.equal(other.ready, false);
+  assert.match(other.status, /does not serve/);
+  assert.equal(muse.ready, true);
 });
 test('Muse: a working agent keeps the request open, and files claimed from its sandbox are asked for', async () => {
   const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:

@@ -73,9 +73,54 @@ export function museActivity(message) {
 // Transport send errors that mean the message never left this device.
 const CONNECTION_LOST = /use of closed network connection|failed to write frame|websocket (?:is )?not connected|not connected|broken pipe|connection reset|WhatsApp is not ready/i;
 
+// Z30: one WhatsApp connection serving several bot chats, so Muse can run beside
+// Meta AI (LLAMA_PROD or CLIPPY, which share one chat). Each WhatsApp instance
+// keeps its own pending request, timers, capabilities and reply log; events are
+// routed by the bot that sent them, and instances for the same bot share that
+// chat's delta-mode state.
+export class SharedTransport {
+  constructor({root, stateDir, bots}) {
+    this.instances = [];
+    this.active = new Map();
+    this.chats = new Map();
+    this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
+      env: {...process.env, WA_STATE_DIR: stateDir, WA_BOT_JID: [...new Set(bots)].join(','),
+        ...(process.env.WA_DELTA === '1' ? {WA_BOT_SESSION: 'task'} : {})},
+      stdio: ['pipe', 'pipe', 'inherit']
+    });
+    this.child.on('error', e => this.failAll(`Transport could not start: ${e.message}. Run npm run build.`));
+    this.child.on('exit', () => this.failAll('WhatsApp transport exited. Restart the gateway.'));
+    this.child.stdin.on('error', () => this.failAll('WhatsApp transport input closed.'));
+    const lines = createInterface({input: this.child.stdout});
+    let chain = Promise.resolve();
+    lines.on('line', line => { chain = chain.then(() => this.dispatch(JSON.parse(line))).catch(e => this.failAll(e.message)); });
+  }
+  attach(instance) {
+    this.instances.push(instance);
+    if (!this.chats.has(instance.target)) this.chats.set(instance.target, {});
+    return this.chats.get(instance.target);
+  }
+  failAll(message) { for (const instance of this.instances) instance.fail(message); }
+  async dispatch(e) {
+    if (e.event === 'message') {
+      // The instance that last sent to this bot owns its replies (LLAMA and CLIPPY never run at once).
+      const instance = this.active.get(e.bot) ?? this.instances.find(i => i.target === e.bot);
+      return instance?.event(e);
+    }
+    if (e.event === 'error' && e.id) return this.instances.find(i => i.pending?.id === e.id)?.event(e);
+    if (e.event === 'pairing') return this.instances[0]?.event(e);
+    for (const instance of this.instances) await instance.event(e);
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.child.stdin.end(); this.child.kill('SIGTERM');
+  }
+}
+
 export class WhatsApp {
   constructor({root, stateDir, timeout = 120000, quietAfter = 60000, cooldown = 20 * 60000,
-    maxCooldown = 4 * 3600000, fallback = process.env.WA_FALLBACK !== '0'}) {
+    maxCooldown = 4 * 3600000, fallback = process.env.WA_FALLBACK !== '0', transport, target, caps, replyLog}) {
     // Meta AI's CLIPPY backend (the default) can stop answering an account
     // for a while after heavy use: under an hour after a burst, several hours
     // after a heavy day. When a prompt gets no bot event at all for
@@ -94,11 +139,20 @@ export class WhatsApp {
     // Claude Code session it continues, how much of that transcript it has seen,
     // and the chain hash at that point.
     this.delta = process.env.WA_DELTA === '1';
-    this.chat = null;
     this.ready = false;
     this.stateDir = stateDir;
     this.timeout = timeout;
     this.status = 'connecting';
+    this.caps = caps;
+    this.replyLog = replyLog;
+    if (transport) {
+      this.transport = transport;
+      this.target = target;
+      this.child = transport.child;
+      this.shared = transport.attach(this);
+      return;
+    }
+    this.chat = null;
     this.child = spawn(path.join(root, 'bin/whatsapp-transport'), [], {
       env: {...process.env, WA_STATE_DIR: stateDir, ...(process.env.WA_DELTA === '1' ? {WA_BOT_SESSION: 'task'} : {})},
       stdio: ['pipe', 'pipe', 'inherit']
@@ -111,6 +165,11 @@ export class WhatsApp {
     let chain = Promise.resolve();
     lines.on('line', line => { chain = chain.then(() => this.event(JSON.parse(line))).catch(e => this.fail(e.message)); });
   }
+  // Delta-mode state of the bot chat: shared by the instances that use it (Z30).
+  get chat() { return (this.shared ??= {}).chat ?? null; }
+  set chat(value) { (this.shared ??= {}).chat = value; }
+  get lastOwner() { return (this.shared ??= {}).lastOwner; }
+  set lastOwner(value) { (this.shared ??= {}).lastOwner = value; }
   fail(message) {
     this.ready = false; this.status = message;
     console.error(message);
@@ -134,7 +193,8 @@ export class WhatsApp {
       return;
     }
     if (e.event === 'ready') {
-      this.ready = true; this.status = 'ready'; this.bot = e.bot;
+      if (this.target && !(e.serving ?? [e.bot]).includes(this.target)) return this.fail(`The transport does not serve ${this.target}.`);
+      this.ready = true; this.status = 'ready'; this.bot = this.target ?? e.bot;
       if (this.pending?.awaitingReconnect) this.resendInterrupted(this.pending);
       await this.pairingPage('<h1>WhatsApp connected</h1><p>You can close this page and start whatsapp-code.</p>');
       console.error(`WhatsApp ready (${e.bot}).` + (this.disconnectedAt ? ` Reconnected after ${((Date.now() - this.disconnectedAt) / 1000).toFixed(1)} s.` : ''));
@@ -270,7 +330,7 @@ export class WhatsApp {
   // Opt-in private diagnostics for local debugging only. Replies can contain
   // source and prompts, so the file is created with owner-only permissions.
   logReply(p, text, edit, reply, error, message) {
-    const file = process.env.WA_REPLY_LOG;
+    const file = this.replyLog ?? process.env.WA_REPLY_LOG;
     if (!file || !path.isAbsolute(file)) return;
     const record = {time: new Date().toISOString(), request: p.request.requestId, attempt: p.repairCount,
       edit: edit ?? null, prompt_chars: p.prompt?.length, tools: [...(p.request.validators?.keys() ?? [])],
@@ -282,7 +342,7 @@ export class WhatsApp {
   // Bot messages that answer no pending request (for example a notice sent
   // on its own). Logged only with WA_REPLY_LOG; never routed to a request.
   logUnmatched(e) {
-    const file = process.env.WA_REPLY_LOG;
+    const file = this.replyLog ?? process.env.WA_REPLY_LOG;
     if (!file || !path.isAbsolute(file)) return;
     const record = {time: new Date().toISOString(), unmatched: true, edit: e.edit ?? null, target: e.target ?? null,
       kinds: Object.keys(e.message ?? {}),
@@ -378,7 +438,9 @@ export class WhatsApp {
       p.request.validators?.size && !p.request.textOnly && p.request.choice?.type !== 'none' ? prompt + REPLY_NOW : prompt;
     // null: the default bot chat, untagged (delta mode's task conversation).
     const session = p.session === undefined ? p.request.sessionKey : p.session;
-    const message = {id, prompt: sent, ...(session ? {session} : {}), ...(standard ? {caps: 'none'} : {})};
+    const caps = standard ? 'none' : this.caps;
+    const message = {id, prompt: sent, ...(session ? {session} : {}), ...(caps ? {caps} : {}), ...(this.target ? {bot: this.target} : {})};
+    this.transport?.active.set(this.target, this);
     this.child.stdin.write(JSON.stringify(message)+'\n', err => {
       if (err && this.pending === p && p.id === id) p.reject(err);
     });
@@ -444,7 +506,8 @@ export class WhatsApp {
   }
   async close() {
     this.pending?.reject(new GatewayError('Gateway stopping.',503));
-    this.child.stdin.end(); this.child.kill('SIGTERM');
+    if (this.transport) this.transport.close();
+    else { this.child.stdin.end(); this.child.kill('SIGTERM'); }
     await rm(path.join(this.stateDir,'pairing.html'), {force:true});
   }
 }
