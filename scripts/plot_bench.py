@@ -164,10 +164,15 @@ Z33_LIVE = '2026-12-02T18:23:02Z'  # deploy-z33.sh resumed the queues at 13:23:0
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
 CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into the chat mid-task (HANDOFF, December 1)
+# Tasks whose VERIFIER cannot run on this host: the x86 containers run under Rosetta on Apple Silicon, and their
+# check runs the program under chroot, which dies there ("rosetta error: Unable to open /proc/self/exe"), so no
+# agent can pass. MUSE's outputs were byte-identical to the targets (md5). The published results ran on x86 Linux.
+# Excluded for every arm (audit, December 2).
+HOST_UNVERIFIABLE = {'path-tracing', 'path-tracing-reverse'}
 
 
 def void(r):
-    if r.get('setup_failed') or r.get('gateway_error') or r['job'] in CONTAMINATED:
+    if r.get('setup_failed') or r.get('gateway_error') or r['job'] in CONTAMINATED or r['task'] in HOST_UNVERIFIABLE:
         return True   # never reached the model, the gateway ended it, or another session interfered
     # A CLIPPY attempt that fell back to the standard backend (any LLAMA_PROD reply) is not a CLIPPY
     # result. Replies with no metadata ("unknown") do not count against it.
