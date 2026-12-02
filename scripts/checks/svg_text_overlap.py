@@ -22,7 +22,7 @@ for (let i = 0; i < items.length; i++) {
 document.getElementById('out').textContent = out.length ? out.join('\n') : 'OK';
 '''
 for f in sys.argv[1:]:
-    page = Path(f).with_suffix('.check.html')
+    page = Path(f).resolve().with_suffix('.check.html')
     page.write_text(f'<!doctype html><body style="margin:0">{Path(f).read_text()}<pre id="out">pending</pre><script>{JS}</script></body>')
     dom = subprocess.run([CHROME, '--headless=new', '--disable-gpu', '--virtual-time-budget=3000', '--dump-dom', page.as_uri()],
                          capture_output=True, text=True, timeout=90).stdout
