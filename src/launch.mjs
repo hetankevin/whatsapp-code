@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, openSync } from 'node:fs';
-import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateDir, BOTS } from './server.mjs';
@@ -26,34 +26,45 @@ const botArg = harness.args.findIndex(arg => arg === '--bot' || arg.startsWith('
 const bot = botArg < 0 ? 'clippy' : harness.args[botArg].includes('=') ? harness.args[botArg].split('=')[1] : harness.args[botArg + 1];
 if (botArg >= 0) harness.args.splice(botArg, harness.args[botArg].includes('=') ? 1 : 2);
 if (!(bot in BOTS)) { console.error(`--bot must be one of ${Object.keys(BOTS).join(', ')}.`); process.exit(1); }
-const base=`http://127.0.0.1:${Number(process.env.WA_PORT??8787) + BOTS[bot]}`;
+// The gateway may serve its bots on any of the ports from WA_PORT up (the benchmark gateway uses
+// its own layout): ask each port's /health which bot it serves and use the matching one.
+const MUSE_JID = '1807055946647697@bot';
+const basePort = Number(process.env.WA_PORT ?? 8787);
+const PORTS = [0, 1, 2, 3].map(offset => basePort + offset);
+const serves = h => {
+  if (!h) return false;
+  const jid = h.bot ?? h.target;
+  if (!jid) return h.ready !== undefined;  // a gateway that does not say which bot it serves (older, or a test stub)
+  if (bot === 'muse') return jid === MUSE_JID && h.caps !== 'none';
+  return jid !== MUSE_JID && (h.caps === 'none') === (bot === 'llama');
+};
+let base;
 const health = await gatewayReady();
 
 // The gateway, started in the background on first use (log in the state directory). The first
 // start links WhatsApp: the pairing QR is shown here, and the token appears once the gateway runs.
 async function gatewayReady() {
   const tokenFile = path.join(stateDir, 'gateway-token');
-  const probe = async () => {
+  // Every port that answers, with its health when the token is accepted.
+  const scan = async () => {
     const token = await readFile(tokenFile, 'utf8').then(x => x.trim()).catch(() => null);
-    if (!token) return {};
-    try {
-      const r = await fetch(base + '/health', {headers: {'x-api-key': token}, signal: AbortSignal.timeout(3000)});
-      return r.ok ? {token, health: await r.json()} : {token};
-    } catch { return {token}; }
-  };
-  let state = await probe();
-  if (!state.health) {
-    // A gateway already running on another bot port means this bot is not served: never start a
-    // second one, which would open a second connection on the same WhatsApp credentials.
-    const basePort = Number(process.env.WA_PORT ?? 8787);
-    for (const [name, offset] of Object.entries(BOTS)) {
-      if (name === bot) continue;
+    const found = [];
+    for (const port of PORTS) {
       try {
-        await fetch(`http://127.0.0.1:${basePort + offset}/health`, {signal: AbortSignal.timeout(1500)});
-        console.error(`A whatsapp-code gateway is running, but it does not serve --bot ${bot}. Stop it, then run whatsapp-code again to start one that serves all three bots.`);
-        process.exit(1);
+        const r = await fetch(`http://127.0.0.1:${port}/health`, {headers: token ? {'x-api-key': token} : {}, signal: AbortSignal.timeout(1500)});
+        found.push({port, health: r.ok ? await r.json() : null});
       } catch {}
     }
+    return {token, found, match: found.find(f => serves(f.health))};
+  };
+  let state = await scan();
+  if (state.found.length && !state.match) {
+    // A gateway is running but serves no such bot. Never start a second one: it would open a
+    // second connection on the same WhatsApp credentials, and WhatsApp would drop one of them.
+    console.error(`A whatsapp-code gateway is running, but it does not serve --bot ${bot}. Stop it, then run whatsapp-code again to start one that serves all three bots.`);
+    process.exit(1);
+  }
+  if (!state.found.length) {
     const log = path.join(stateDir, 'gateway.log');
     await mkdir(stateDir, {recursive: true, mode: 0o700});
     const out = openSync(log, 'a', 0o600);
@@ -62,9 +73,9 @@ async function gatewayReady() {
   }
   let shown = '';
   for (let i = 0; i < 600; i++) {
-    state = await probe();
-    const h = state.health;
-    if (h?.ready) return {...h, token: state.token};
+    state = await scan();
+    const h = state.match?.health ?? state.found.find(f => f.health)?.health;
+    if (state.match?.health?.ready) { base = `http://127.0.0.1:${state.match.port}`; return {...h, token: state.token}; }
     if (h?.pairing && h.pairing !== shown) {
       shown = h.pairing;
       console.error('\nLink WhatsApp: on your phone open WhatsApp → Settings → Linked devices → Link a device, and scan this code.\n' +
@@ -93,6 +104,11 @@ Object.assign(env,{
  MAX_THINKING_TOKENS:'0',CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:'1',API_TIMEOUT_MS:'600000',CLAUDE_CODE_MAX_RETRIES:'0',
  CLAUDE_CODE_DISABLE_CLAUDE_MDS:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'
 });
+// whatsapp-code's own Claude Code profile (see the arguments below); first-run screens skipped.
+env.CLAUDE_CONFIG_DIR = process.env.WA_CLAUDE_CONFIG_DIR ?? path.join(stateDir, 'claude');
+await mkdir(env.CLAUDE_CONFIG_DIR, {recursive: true, mode: 0o700});
+const profile = path.join(env.CLAUDE_CONFIG_DIR, '.claude.json');
+if (!existsSync(profile)) await writeFile(profile, JSON.stringify({hasCompletedOnboarding: true}) + '\n', {mode: 0o600});
 const headers = [];
 if (editFiles.length) {
  headers.push('x-wa-edit-files: ' + encodeURIComponent(JSON.stringify(editFiles)));
@@ -129,7 +145,11 @@ const linked = inGit ? ['node_modules'].filter(name => existsSync(path.join(gitR
 // Isolation from the person's own Claude Code setup: no settings files (hooks, plugins, permissions),
 // no MCP servers, no skills or custom commands, no CLAUDE.md or auto memory (env below). Safe mode did
 // the same but also turns off the status line this launcher sets; fixed-file mode keeps --bare.
-const args=[...(editFiles.length ? ['--bare'] : ['--disable-slash-commands']),'--setting-sources','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
+// whatsapp-code runs Claude Code in a profile of its own (WA_CLAUDE_CONFIG_DIR, default <state>/claude):
+// every native command, mode and tool is there (plan mode, /goal, subagents, todos), and none of the
+// person's own CLAUDE.md, skills, plugins, hooks, MCP servers or history can reach Meta AI. Project
+// settings still apply, as in any Claude Code session.
+const args=[...(editFiles.length ? ['--bare','--setting-sources',''] : []),'--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
  '--settings', JSON.stringify({
    attribution: {commit: '', pr: '', sessionUrl: false},
    includeGitInstructions: false,
@@ -144,6 +164,10 @@ const args=[...(editFiles.length ? ['--bare'] : ['--disable-slash-commands']),'-
  }),
  ...(inGit ? ['--worktree'] : []),
  '--model','meta-ai-whatsapp'];
+// The six core tools by default: Claude Code's full default set nearly triples every request (14k to
+// 43k characters, mostly Agent, Workflow and other tool descriptions), which Meta AI then has to read on
+// each full view and which thrashes compaction in a 50k-token window. Deferred tools (plan mode's
+// ExitPlanMode, todos) still arrive when Claude Code needs them; --tools adds others, e.g. Agent.
 if (!harness.args.some(arg => arg === '--tools' || arg.startsWith('--tools='))) {
  args.push('--tools', editFiles.length ? 'Read,Edit,Bash' : 'Read,Write,Edit,Glob,Grep,Bash');
 }
