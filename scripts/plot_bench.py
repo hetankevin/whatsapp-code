@@ -154,7 +154,7 @@ def refresh():
 # refused with the gateway's own 413 ("Context is N characters"), which Claude Code reads as a size error it
 # cannot fix: compaction failed ("media_unstrippable") and the session ended "Prompt is too long". Those runs
 # are void (z32 raised the body limit but missed this cause); later ones count. Set when z33 goes live.
-Z33_LIVE = '2026-12-02T23:59:00Z'
+Z33_LIVE = '2026-12-02T18:23:02Z'  # deploy-z33.sh resumed the queues at 13:23:02 EST
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
 CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into the chat mid-task (HANDOFF, December 1)
