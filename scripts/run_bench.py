@@ -237,6 +237,7 @@ def main():
                   'seconds': round(time.time() - begin, 1), 'gateway_src': gateway_src,
                   'runner_revision': runner_revision, 'gateway_port': args.port,
                   'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'), 'caps': health.get('caps'),
+                  'confirm_end': bool(health.get('confirmEnd')),
                   'backends': backends_since(offset), **outcome}
         with open(args.jobs / 'results.jsonl', 'a') as out:
             out.write(json.dumps(record) + '\n')

@@ -1869,7 +1869,8 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
   return {prompt, requestId, validators, choice, snapshots, readHandles, editableReads, testFailures, testPasses, taskUsedTools, untouched, touchedText, unfinished, recentFiles, mentionedFiles, contextReadOf, sessionKey,
     lastTest, changedSinceTest, namedTest, baselineRun: choice.type === 'auto' && !editFiles && taskIndex >= 0 ? baselineRun : undefined, preserveCodeBlocks: Boolean(rangeEnabled && !editFiles && !useSnapshot && !useVerificationContext),
     validateLineEdit: rangeEnabled ? ajv.compile(lineEditInputSchema) : null, model, editFiles, maxChars, fullChars,
-    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong, image};
+    unfinishedVerification, useVerificationContext, textOnly, chain, deltaPrompt, tooLong, image,
+    ...(editOptions.confirmEnd ? {confirmEnd: true} : {})};
 }
 
 function hasEarlierAction(prefix) {
@@ -2150,6 +2151,16 @@ function checkVerificationReply(request, calls, finalAttempt = false, text = '')
       'Claude Code\'s turn, so that step would not happen' + (/\x60\x60\x60/.test(said) ? ', and code shown in a code block is not applied' : '') + '. ' +
       'If the task is not finished, request the tool for the next step now (WRITE path, the file in one fenced code block, then END for a whole file; ' +
       'an EDIT frame or an Edit call for a change; a Bash call to run something). If you cannot go further, give a final answer that says what is unfinished and why.');
+  }
+  // Z37 (opt-in per port, A/B): any reply that would end a task that has used tools gets one
+  // confirmation, whatever its wording. The phrase-matched repairs above keep missing new shapes
+  // (rstan-to-pystan, December 2: "... so I will verify the posterior means and the four CSVs once this
+  // run finishes" ended the session with sampling 4% done). The second reply is final either way.
+  if (request.confirmEnd && calls.length === 0 && !finalAttempt && request.choice.type === 'auto' &&
+      request.validators?.size && request.taskUsedTools) {
+    throw repairableError('This reply has no tool call, so it ends the session now and nothing more will run. ' +
+      'If the task is complete and you have checked the result, send the same final answer again. ' +
+      'If anything is still running, unchecked or left to do, request the tool for it now.');
   }
 }
 

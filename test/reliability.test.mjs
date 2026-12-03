@@ -2004,3 +2004,21 @@ test('LLAMA tool calls wrapped in prose: function format, an unfenced call, a fe
   // A function-format call for a tool this request does not offer stays unparsed.
   assert.throws(() => calls(`${F}\n{"type": "function", "name": "WebSearch", "parameters": {"query": "x"}}\n${F}\nThen we read.`));
 });
+
+test('Z37: with confirmEnd, any reply that would end a task that used tools gets one confirmation', () => {
+  const tools = ['Read', 'Write', 'Bash'].map(name => ({name, input_schema: {type: 'object'}}));
+  const task = {role: 'user', content: 'Convert the R script to PyStan and write the four CSVs.'};
+  const ran = [{role: 'assistant', content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command: 'python3 /app/pystan_analysis.py'}}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'b1', content: 'Chain 1: Iteration: 40 / 1000 [  4%]'}]}];
+  const said = 'Sampling is running in the background, so I will verify the posterior means and the four CSVs once this run finishes.';
+  const off = prepare({tools, messages: [task, ...ran]});
+  assert.equal(parseReply(said, off, {matchedTurn: true}).content[0].text, said);
+  const on = prepare({tools, messages: [task, ...ran]}, 60000, false, undefined, {confirmEnd: true});
+  assert.throws(() => parseReply(said, on, {matchedTurn: true}), /ends the session now .* send the same final answer again/);
+  assert.equal(parseReply(said, on, {matchedTurn: true, finalAttempt: true}).content[0].text, said);
+  // Not before any tool has run, and never for a tool call.
+  const fresh = prepare({tools, messages: [{role: 'user', content: 'What does PyStan do?'}]}, 60000, false, undefined, {confirmEnd: true});
+  assert.equal(parseReply('It fits Stan models from Python.', fresh, {matchedTurn: true}).content[0].type, 'text');
+  const call = JSON.stringify({content: [{type: 'tool_use', name: 'Bash', input: {command: 'ls /app'}}]});
+  assert.equal(parseReply(call, on, {matchedTurn: true}).content[0].name, 'Bash');
+});

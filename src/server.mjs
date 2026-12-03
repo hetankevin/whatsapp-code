@@ -7,7 +7,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { GatewayError, prepare, streamMessage } from './protocol.mjs';
 
-export function createGateway({backend, token, maxChars = 60000, snapshotContext = false, rawPrompts = false, reasoningCue = false, reviewAfterPass = false, fewShot = false}) {
+export function createGateway({backend, token, maxChars = 60000, snapshotContext = false, rawPrompts = false, reasoningCue = false, reviewAfterPass = false, fewShot = false, confirmEnd = false}) {
   let busy = false;
   const waiting = new Set();
   const cancelled = () => new GatewayError('Request cancelled.', 499);
@@ -53,7 +53,7 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
       if (a.length !== b.length || !timingSafeEqual(a,b)) throw new GatewayError('Invalid local gateway credential.',401);
       const url = new URL(req.url,'http://127.0.0.1');
       if (req.method === 'HEAD' && url.pathname === '/api/hello') {res.writeHead(200); return res.end();}
-      if (req.method === 'GET' && url.pathname === '/health') return sendJSON(200,{ready:backend.ready,status:backend.status,bot:backend.bot,...(backend.target?{target:backend.target}:{}),caps:backend.caps??process.env.WA_BOT_CAPS??null,...(backend.pairingCode?{pairing:backend.pairingCode}:{}),backend:backend.backendStatus,standardUntil:backend.standardUntil>Date.now()?new Date(backend.standardUntil).toISOString():null});
+      if (req.method === 'GET' && url.pathname === '/health') return sendJSON(200,{ready:backend.ready,status:backend.status,bot:backend.bot,...(backend.target?{target:backend.target}:{}),caps:backend.caps??process.env.WA_BOT_CAPS??null,...(backend.pairingCode?{pairing:backend.pairingCode}:{}),backend:backend.backendStatus,...(confirmEnd?{confirmEnd:true}:{}),standardUntil:backend.standardUntil>Date.now()?new Date(backend.standardUntil).toISOString():null});
       if (req.method === 'GET' && url.pathname === '/v1/models') return sendJSON(200,{data:[{id:'meta-ai-whatsapp',type:'model',display_name:'Meta AI via WhatsApp (experimental)',created_at:'2026-11-09T00:00:00Z'}],has_more:false,first_id:'meta-ai-whatsapp',last_id:'meta-ai-whatsapp'});
       // Delete this port's bot chat on every device, so the next prompt starts a new chat (the bots keep
       // their memory within a chat across tasks). Refused while a request runs on it.
@@ -144,7 +144,7 @@ export function createGateway({backend, token, maxChars = 60000, snapshotContext
           requestClass === 'compaction' ? {compactionSummary: true} : {})
         : requestClass && requestClass !== 'main'
           ? prepare(body, maxChars)
-          : prepare(body, maxChars, snapshotContext, editFiles, {...editOptions, ...(reasoningCue ? {reasoningCue} : {}), ...(reviewAfterPass ? {reviewAfterPass} : {}), ...(fewShot ? {fewShot} : {}),
+          : prepare(body, maxChars, snapshotContext, editFiles, {...editOptions, ...(reasoningCue ? {reasoningCue} : {}), ...(confirmEnd ? {confirmEnd} : {}), ...(reviewAfterPass ? {reviewAfterPass} : {}), ...(fewShot ? {fewShot} : {}),
             ...(backend.delta ? {delta: true} : {})});
       if (!request.localResult && !backend.ready && !(await backend.waitReady?.())) throw new GatewayError(`WhatsApp unavailable: ${backend.status}`,503);
       const controller = new AbortController();
@@ -229,7 +229,8 @@ if (process.argv[1] && realpathSync(path.resolve(process.argv[1])) === realpathS
   const transport=bots?new SharedTransport({root,stateDir,bots:bots.map(b=>b.bot)}):null;
   const gateways=(bots??[{port:Number(process.env.WA_PORT??8787)}]).map(b=>{
     const backend=transport?new WhatsApp({root,stateDir,transport,target:b.bot,caps:b.caps,replyLog:b.replyLog}):new WhatsApp({root,stateDir});
-    const server=createGateway({backend,...options});
+    // Z37: {"confirmEnd": true} in a WA_BOTS entry turns on the end-of-task confirmation for that port (A/B).
+    const server=createGateway({backend,...options,...(b.confirmEnd?{confirmEnd:true}:{})});
     // Z26: Muse's agent can work for several minutes before it answers.
     server.requestTimeout=600000;
     server.on('error',async e=>{console.error(e.message);await backend.close();process.exit(1);});
