@@ -96,6 +96,29 @@ def tasks_for(args):
     return selection[start:start + 10]
 
 
+def hard_limit(args, task):
+    """Seconds after which run_bench stops waiting for harbor: the task's agent and verifier timeouts,
+    its build timeout, and 30 minutes for setup and teardown."""
+    import tomllib
+    try:
+        config = tomllib.loads((TASK_DIRS[args.bench] / task / 'task.toml').read_text())
+        parts = [config.get('agent', {}).get('timeout_sec'), config.get('verifier', {}).get('timeout_sec'),
+                 (config.get('environment') or {}).get('build_timeout_sec')]
+        return sum(float(x or 900) for x in parts) + 1800
+    except (OSError, ValueError):
+        return 4 * 3600
+
+
+def remove_trial_containers(job_dir):
+    """Remove the containers of this job's trial only (harbor names them after the trial directory)."""
+    for trial in job_dir.glob('*/'):
+        prefix = trial.name.lower()
+        names = subprocess.run(['docker', 'ps', '-a', '--format', '{{.Names}}'], capture_output=True, text=True).stdout.split()
+        for name in names:
+            if name.startswith(prefix):
+                subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
+
+
 def harbor_command(args, task, job_name):
     command = [str(HARBOR), 'run', '-p', str(TASK_DIRS[args.bench] / task), '--env', 'docker',
                # Claude Code with the launcher's flags (scripts/harbor_whatsapp_agent.py).
@@ -198,12 +221,18 @@ def main():
         print('running', job_name, 'quota wait', quota_wait, flush=True)
         busy = docker_turn()
         begin = time.time()  # after any wait for a prune between blocks
+        timed_out = False
         try:
             subprocess.run(harbor_command(args, task, job_name), env=env, cwd=BENCH,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=hard_limit(args, task))
+        except subprocess.TimeoutExpired:
+            # harbor hit its own verifier timeout but did not return for hours (LLAMA query-optimize,
+            # December 2: 1800 s timeout, harbor came back 6.1 h later); kill it and its trial's containers.
+            timed_out = True
+            remove_trial_containers(job_dir)
         finally:
             busy.unlink(missing_ok=True)
-        outcome = read_result(job_dir) or {'reward': None, 'exception': 'NoResult'}
+        outcome = read_result(job_dir) or {'reward': None, 'exception': 'HarnessHardTimeout' if timed_out else 'NoResult'}
         record = {'arm': args.arm, 'bench': args.bench, 'task': task, 'job': job_name,
                   'seconds': round(time.time() - begin, 1), 'gateway_src': gateway_src,
                   'runner_revision': runner_revision, 'gateway_port': args.port,
