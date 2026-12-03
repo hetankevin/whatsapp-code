@@ -231,7 +231,7 @@ A model that sent no valid call after the gateway's repair counts as a failure. 
   - 3 caused by the host (the two above, and QEMU, which cannot start here).
 
   No tool output was ever trimmed in those sessions, and every file Muse wrote arrived intact.
-- **CLIPPY** solved 26 of 38 Terminal-Bench tasks and 8 of 10 SWE-bench tasks. On the 24 Terminal-Bench tasks both ran, it was Muse 17, CLIPPY 18.
+- **CLIPPY** solved 26 of 38 Terminal-Bench tasks and 8 of 10 SWE-bench tasks. On the 37 Terminal-Bench tasks both ran (Muse's first valid attempt), Muse solved 25 and CLIPPY 26.
 - **Meta AI Llama** solved 0 of 50 SWE-bench tasks and 4 of 37 Terminal-Bench tasks. The reruns on Z31, which accepts tool calls wrapped in prose, scored 0/50 and 2/20. Llama mostly answers in prose, or shows code for the user to apply, instead of calling tools.
 
 **Gateway changes made for these runs (Z28-Z37).**
