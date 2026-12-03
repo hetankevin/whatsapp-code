@@ -241,7 +241,7 @@ A model that sent no valid call after the gateway's repair counts as a failure. 
 - **Z30:** one WhatsApp connection serves several bots.
 - **Z31:** prose-wrapped calls, bare text answers and `__dunder__` repair; the post-compaction transcript note is no longer sent.
 - **Z32:** images from tool results go to WhatsApp as image messages; the request limit is now 32 MB.
-- **Z33, Z36:** compaction requests are trimmed to fit, first by dropping written-file contents, then the oldest turns, which are kept as a one-line trail of their tool calls. All 267 transcripts were checked (`scratch/sweep-compact.mjs`).
+- **Z33, Z36:** compaction requests are trimmed to fit, first by dropping written-file contents, then the oldest turns, which are kept as a one-line trail of their tool calls. All 267 transcripts were checked (`scripts/checks/sweep-compact.mjs`, which reads the local job directories).
 - **Z34:** a first reply that only announces its next step is repaired.
 - **Z35:** a usage-limit notice fails the request at once, with a 429.
 - **Z37:** the optional end-of-task check.
