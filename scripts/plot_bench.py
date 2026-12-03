@@ -51,9 +51,11 @@ THEMES = {
 # Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
 SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
          'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
+         'muse-paid-on-confirm': 'Muse Wonder (paid), reasoning on, end confirmation',
          'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
-        'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
+        'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
+        'muse-paid-on-confirm': 'Muse Wonder (paid), reasoning on, end confirmation', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 # Kevin subscribed to Muse on December 2 after its free weekly limit ran out (about 20:40Z); MUSE answered again
 # from 21:08Z and names itself "Muse Wonder" (a self-report: its replies carry no model metadata). Runs from
 # then on are their own arms.
@@ -115,7 +117,7 @@ TITLES = {'swe': 'SWE-bench Verified: Score', 'tb': 'Terminal-Bench 2.1: Score',
 
 def refresh():
     keep = ('arm', 'bench', 'task', 'job', 'reward', 'exception', 'seconds', 'gateway_src', 'runner_revision',
-            'claude_version', 'backends', 'started_at', 'finished_at', 'caps')
+            'claude_version', 'backends', 'started_at', 'finished_at', 'caps', 'confirm_end')
     rows = [json.loads(line) for line in (EV / 'bench/jobs/results.jsonl').read_text().splitlines() if line.strip()]
     for r in rows:
         # Infrastructure, not the model, ended the attempt: the WhatsApp request timed out (the 504s
@@ -202,7 +204,8 @@ def ours(bench):
             # in the figures"), by what the gateway declared for the run: caps "none" is reasoning off; the
             # default capabilities (recorded as null, or not recorded before z28) include the reasoning one.
             plan = 'paid' if (r.get('started_at') or '') >= PAID_START else 'agent'
-            r = {**r, 'arm': f"muse-{plan}-{'off' if r.get('caps') == 'none' else 'on'}"}
+            # z37 A/B: runs with the end-of-task confirmation (port 8791) are an arm of their own.
+            r = {**r, 'arm': f"muse-{plan}-{'off' if r.get('caps') == 'none' else 'on'}" + ('-confirm' if r.get('confirm_end') else '')}
         if void(r):
             continue
         first.setdefault((r['arm'], r['task']), r)
