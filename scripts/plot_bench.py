@@ -49,9 +49,11 @@ THEMES = {
     'dark': dict(card='#151514', title='#f2f1ec', ink='#e4e3dc', note='#9a998f', grid='#3a3a36', mode=2),
 }
 # Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
-SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
-         'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
-         'muse-paid-on-confirm': 'Muse Wonder (paid), reasoning on, end confirmation',
+# Chart labels stay short (long ones run off the left edge); the README and EVALUATION name the model
+# (Muse identifies itself as Muse Wonder on both plans) and explain the arms.
+SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent-on': 'Muse free, reasoning on', 'muse-agent-off': 'Muse free, reasoning off',
+         'muse-paid-on': 'Muse paid, reasoning on', 'muse-paid-off': 'Muse paid, reasoning off',
+         'muse-paid-on-confirm': 'Muse paid, end check',
          'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
         'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
@@ -256,13 +258,17 @@ def chart(bench, t):
     def reach(b):                 # the label's horizontal and vertical extent once rotated
         return 0.71 * label_width(b)
     left = 32
-    for _ in range(2):
+    for _ in range(3):            # every label, not only the first, must end inside the left edge
         slot = (right - left) / len(bars)
-        left = max(32, reach(bars[0]) - slot / 2 + 16)
+        left = max([32] + [reach(b) - slot * (i + 0.5) + 16 for i, b in enumerate(bars)])
     slot = (right - left) / len(bars)
+    if slot < 46:                 # many bars: widen the chart rather than crowd the value labels
+        right = left + 46 * len(bars)
+        width = int(right + 24.999)
+        slot = 46.0
     bar_w = min(46, slot * 0.7)
     height = int(base + 46 + max(reach(b) for b in bars) + 28)
-    value_size = 14 if slot >= 58 else 12.5
+    value_size = 14 if slot >= 58 else 12.5 if slot >= 46 else 11.5   # narrow slots: neighbours must not touch
     scale = (base - top) / 100
     parts = [symbols(dict.fromkeys(b['org'] for b in bars), t)]
     for frac in (0.25, 0.5, 0.75, 1):
