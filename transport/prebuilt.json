@@ -1,0 +1,23 @@
+{
+  "release": "transport-c681cd5b323bda29",
+  "source": "c681cd5b323bda29",
+  "url": "https://github.com/hetankevin/whatsapp-code/releases/download/transport-c681cd5b323bda29/",
+  "files": {
+    "darwin-amd64": {
+      "name": "whatsapp-transport-darwin-amd64",
+      "sha256": "ff1a7bf80cad482c57263d4f550eeb30340a352bf0044c55f225e1c64b4bff90"
+    },
+    "darwin-arm64": {
+      "name": "whatsapp-transport-darwin-arm64",
+      "sha256": "853ff19fe44a13728e946e053ecdf7828b2834d310272a85510f9544d7ea3c79"
+    },
+    "linux-amd64": {
+      "name": "whatsapp-transport-linux-amd64",
+      "sha256": "7ee81a24aac762b1ec5c0a22a6ff9aec9155d12585375581364a885aab852df6"
+    },
+    "linux-arm64": {
+      "name": "whatsapp-transport-linux-arm64",
+      "sha256": "1ad3eae40860dbe63944708d04bde2b3b2cd979359697d2ed9ddf3472a92167c"
+    }
+  }
+}
