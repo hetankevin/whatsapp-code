@@ -17,7 +17,7 @@ An experimental adapter that puts WhatsApp's free Meta AI behind native Claude C
 
 ## Quick start
 
-You need Node 22+, Claude Code, and WhatsApp with Meta AI. Building the WhatsApp transport also needs Go 1.26+ and a C compiler (for SQLite).
+You need Node 22+, Claude Code, and WhatsApp with Meta AI. `npm run build` downloads a prebuilt WhatsApp transport for macOS (arm64, x86_64) or Linux (arm64, x86_64) and checks it against the SHA-256 recorded in this repository; on other platforms, or with `WA_BUILD_FROM_SOURCE=1`, it builds the transport with Go 1.26+ and a C compiler (for SQLite).
 
     git clone https://github.com/hetankevin/whatsapp-code.git
     cd whatsapp-code
