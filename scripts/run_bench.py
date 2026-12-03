@@ -176,6 +176,14 @@ def main():
             print(f'waiting for CLIPPY (gateway on the standard backend until {until})', flush=True)
             time.sleep(max(60, min(900, standard_until(health) - time.time() + 30)))
             health = gateway_health(token, args.port)
+        # A WhatsApp reconnect takes seconds to minutes: wait for it (up to 30 minutes) instead of
+        # stopping the queue (MUSE's SWE queue stopped on one, December 2).
+        for _ in range(60):
+            if health.get('ready') or health.get('bot') != BOTS[args.arm]:
+                break
+            print(f'waiting for the gateway ({health.get("status")})', flush=True)
+            time.sleep(30)
+            health = gateway_health(token, args.port)
         if not health.get('ready') or health.get('bot') != BOTS[args.arm]:
             sys.exit(f'gateway is not ready for {args.arm}: {health}')
         # LLAMA is the Meta AI bot with no capabilities declared; CLIPPY needs the default ones.

@@ -934,3 +934,17 @@ test('Z35: a usage-limit notice fails the pending request at once with a 429 tha
   await w.event({event: 'message', id: 'n2', target: 'root', edit: 'full', message: {conversation: 'Your limit on images resets tomorrow.'}});
   assert.equal(rejected, null);
 });
+test('Z36: a compaction request of many small steps drops the oldest turns to a trail of their tool calls', () => {
+ const messages = [{role:'user',content:'Build CompCert in /tmp/CompCert and install ccomp.'}];
+ for (let n = 0; n < 300; n++) {
+  messages.push({role:'assistant',content:[{type:'tool_use',id:'b' + n,name:'Bash',input:{command:`make -C /tmp/CompCert step${n} 2>&1 | tail -20`}}]});
+  messages.push({role:'user',content:[{type:'tool_result',tool_use_id:'b' + n,content:`step ${n}: ` + 'compiled module ok; '.repeat(18)}]});
+ }
+ messages.push({role:'user',content:'Your task is to create a detailed summary of the conversation so far.'});
+ const r = prepare({model:'meta-ai-whatsapp',max_tokens:1024,messages,tools:[],tool_choice:{type:'none'}}, 60000, false, undefined, {compactionSummary:true});
+ assert.ok(r.prompt.length <= 60000, String(r.prompt.length));
+ assert.match(r.prompt, /Earlier turns omitted to fit the WhatsApp limit/);
+ assert.match(r.prompt, /Their last tool calls:\\nBash: make -C \/tmp\/CompCert step\d+ /);
+ assert.match(r.prompt, /Build CompCert in \/tmp\/CompCert/);
+ assert.match(r.prompt, /step 299: compiled module ok/);
+});

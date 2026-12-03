@@ -1742,6 +1742,31 @@ export function prepare(body, maxChars = 60000, snapshotContext = false, editFil
       shortenedOutputs++;
       prompt = build();
     }
+    // Z36: a long session of many small steps still does not fit (LLAMA, 151 and 355 messages,
+    // no block worth cutting: 413 at 67k-164k characters). Empty the oldest turns, first task
+    // message and latest exchange kept, and leave a one-line trail of each tool call they made.
+    const protect = new Set([0, taskIndex, messages.length - 1, messages.length - 2]);
+    const trail = [];
+    let holder;
+    const brief = block => {
+      const input = block.input ?? {};
+      const what = input.command ?? input.file_path ?? input.pattern ?? input.path ?? JSON.stringify(input);
+      return block.name + ': ' + String(what).replace(/\s+/g, ' ').slice(0, 100);
+    };
+    for (let index = 1; prompt.length > fit && index < messages.length - 2; index++) {
+      if (protect.has(index)) continue;
+      const message = messages[index];
+      if (Array.isArray(message.content)) for (const block of message.content) if (block.type === 'tool_use') trail.push(brief(block));
+      if (!holder) holder = message.role === 'user' ? message : undefined;
+      message.content = '[omitted to fit the WhatsApp limit]';
+      if (holder) {
+        let text = '[Earlier turns omitted to fit the WhatsApp limit. Their tool calls, oldest first:\n' + trail.join('\n') + ']';
+        if (text.length > 12000) text = '[Earlier turns omitted to fit the WhatsApp limit. Their last tool calls:\n' + trail.join('\n').slice(-11800).replace(/^[^\n]*\n/, '') + ']';
+        holder.content = text;
+      }
+      omittedOutputs++;
+      prompt = build();
+    }
   }
   // The delta for a chat that has seen the transcript up to index seen - 1
   // (Meta's own last reply). That reply is repeated as Claude Code recorded it:
