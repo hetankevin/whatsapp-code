@@ -142,7 +142,9 @@ def refresh():
                         final = str(o.get('result') or '')
         # The model looked up its own task's upstream fix through the container's network (GitHub, PyPI):
         # not a solution, so a failure (December 4; SWE agents now run behind an allowlist).
-        r['fetched_upstream'] = fetched_upstream(r)
+        # Only while the agent's network was open: from SWE_ALLOWLIST on, SWE agents sit behind the allowlist and
+        # an attempted lookup fails (the attempts seen since all failed, e.g. curl wrote nothing, pip hit the proxy).
+        r['fetched_upstream'] = (r['bench'] != 'swe' or (r.get('started_at') or '') < SWE_ALLOWLIST) and fetched_upstream(r)
         r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
                                            r'WhatsApp Meta AI could not generate a response|Unsupported content type: image|WhatsApp unavailable)'
                                            r'|Connection dropped)', final))
@@ -168,6 +170,8 @@ def refresh():
     print('refreshed', len(rows), 'benchmark jobs and', len(out), 'BugsJS attempts')
 
 
+
+SWE_ALLOWLIST = '2026-12-04T11:13:00Z'   # SWE agents behind harbor's agent-phase allowlist from here (qmuse start)
 
 # Before z33 a compaction request whose transcript held large written files (Write contents, Edit strings) was
 # refused with the gateway's own 413 ("Context is N characters"), which Claude Code reads as a size error it
