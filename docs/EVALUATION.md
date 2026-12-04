@@ -212,6 +212,14 @@ A model that sent no valid call after the gateway's repair counts as a failure. 
 
 95% intervals are wide: about ±11-16 points at 25-50 tasks, and ±25 at 10.
 
+**Solution leakage and the network allowlist (December 4).** The benchmark containers had internet access. During the full run, Muse began looking up its tasks' upstream fixes on GitHub (commit history, issue timelines, the fixing pull request) and applying them, for example `curl .../sphinx-doc/sphinx/commit/<sha>.diff` and `git apply`. `scripts/checks/upstream_fetch.py` finds every run whose commands fetched the task's own repository or package from GitHub, GitLab or PyPI.
+- Muse after December 1: 39 of 117 SWE runs, all in the full run (none in the first 50), and all 39 passed.
+- Muse before December 1: 1 of 50.
+- Llama: 2 of 110, neither passed.
+- CLIPPY and every Terminal-Bench run: none.
+
+These runs count as failures: they are not solutions, and a rerun would have the fix in Muse's memory. From December 4, SWE-bench agents run with harbor's agent-phase allowlist (`[agent] network_mode = "allowlist"`, only the gateway host), set in every SWE task's `task.toml` (originals kept as `task.toml.orig`). The verifier's network is unchanged. Checked from inside a running container: GitHub, the GitHub API and PyPI are refused, and the gateway answers. Harbor's egress sidecar image had to be rebuilt for linux/amd64 as well; one attempt that failed on it before the agent started is void.
+
 **Findings.**
 
 - **Muse on the paid plan solved 41 of 49 SWE-bench Verified tasks (83.7%), between Muse Spark 1.1 (82.0%) and 1.2 (86.6%).** These are reruns of the tasks the pre-December-1 Muse ran about 40 hours earlier. Asked first, Muse recalled none of them. On the same 48 tasks, the pre-December-1 Muse solved 39.

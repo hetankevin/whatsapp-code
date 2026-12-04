@@ -120,6 +120,9 @@ TITLES = {'swe': 'SWE-bench Verified: Score', 'tb': 'Terminal-Bench 2.1: Score',
 def refresh():
     keep = ('arm', 'bench', 'task', 'job', 'reward', 'exception', 'seconds', 'gateway_src', 'runner_revision',
             'claude_version', 'backends', 'started_at', 'finished_at', 'caps', 'confirm_end')
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent / 'checks'))
+    from upstream_fetch import fetched_upstream
     rows = [json.loads(line) for line in (EV / 'bench/jobs/results.jsonl').read_text().splitlines() if line.strip()]
     for r in rows:
         # Infrastructure, not the model, ended the attempt: the WhatsApp request timed out (the 504s
@@ -137,14 +140,20 @@ def refresh():
                         continue
                     if o.get('type') == 'result':
                         final = str(o.get('result') or '')
+        # The model looked up its own task's upstream fix through the container's network (GitHub, PyPI):
+        # not a solution, so a failure (December 4; SWE agents now run behind an allowlist).
+        r['fetched_upstream'] = fetched_upstream(r)
         r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
                                            r'WhatsApp Meta AI could not generate a response|Unsupported content type: image|WhatsApp unavailable)'
                                            r'|Connection dropped)', final))
         # Failed before Claude Code first called the model: harbor's agent-setup
         # timeout, or the apt install of the old setup exiting non-zero.
         r['setup_failed'] = r.get('exception') == 'AgentSetupTimeoutError' or (
-            r.get('exception') == 'NonZeroAgentExitCodeError' and 'apt-get' in (r.get('exception_message') or ''))
-    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error') if k in r}) + '\n'
+            r.get('exception') == 'NonZeroAgentExitCodeError' and 'apt-get' in (r.get('exception_message') or '')) or (
+            # The environment failed before Claude Code ran (no transcript), e.g. the egress sidecar image
+            # missing for linux/amd64 on December 4: the model was never called.
+            bool(r.get('exception')) and not list((EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt')))
+    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error', 'fetched_upstream') if k in r}) + '\n'
                                      for r in rows))
     out = []
     for arm in ARMS:
@@ -213,7 +222,7 @@ def ours(bench):
         first.setdefault((r['arm'], r['task']), r)
     for (arm, _), r in first.items():
         solved, total = result.get(arm, (0, 0))
-        result[arm] = (solved + (r.get('reward') == 1.0), total + 1)
+        result[arm] = (solved + (r.get('reward') == 1.0 and not r.get('fetched_upstream')), total + 1)
     return result
 
 
