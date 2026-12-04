@@ -119,6 +119,21 @@ def remove_trial_containers(job_dir):
                 subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
 
 
+SIDECAR = 'harbor-prebuilt:harbor-docker-egress-control-sidecar--e9f39ce1643ee690'   # this harbor version's name
+
+
+def ensure_egress_sidecar():
+    """SWE tasks run their agent behind harbor's egress sidecar, as linux/amd64. Harbor builds that image for the
+    Docker server's own platform (arm64 here), so keep a build with both platforms under harbor's name."""
+    ok = subprocess.run(['docker', 'image', 'inspect', '--platform', 'linux/amd64', SIDECAR], capture_output=True).returncode == 0
+    if ok:
+        return
+    context = next((EV / 'bench-venv/lib').glob('python3.*/site-packages/harbor/environments/docker/harbor-docker-egress-control-sidecar'))
+    subprocess.run(['docker', 'buildx', 'build', '--platform', 'linux/amd64,linux/arm64', '-t', SIDECAR, '--load', str(context)],
+                   capture_output=True, check=True)
+    print('rebuilt the egress sidecar for linux/amd64 and linux/arm64', flush=True)
+
+
 def harbor_command(args, task, job_name):
     command = [str(HARBOR), 'run', '-p', str(TASK_DIRS[args.bench] / task), '--env', 'docker',
                # Claude Code with the launcher's flags (scripts/harbor_whatsapp_agent.py).
@@ -219,6 +234,8 @@ def main():
         offset = reply_log_offset()
         begin = time.time()
         print('running', job_name, 'quota wait', quota_wait, flush=True)
+        if args.bench == 'swe':
+            ensure_egress_sidecar()
         busy = docker_turn()
         begin = time.time()  # after any wait for a prune between blocks
         timed_out = False
