@@ -154,7 +154,9 @@ def refresh():
             r.get('exception') == 'NonZeroAgentExitCodeError' and 'apt-get' in (r.get('exception_message') or '')) or (
             # The environment failed before Claude Code ran (no transcript), e.g. the egress sidecar image
             # missing for linux/amd64 on December 4: the model was never called.
-            bool(r.get('exception')) and not list((EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt')))
+            bool(r.get('exception')) and not list((EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt'))) or (
+            # Docker itself went away mid-task (the evals VM's daemon died, December 5 13:52).
+            'Cannot connect to the Docker daemon' in (r.get('exception_message') or ''))
     BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error', 'fetched_upstream') if k in r}) + '\n'
                                      for r in rows))
     out = []
