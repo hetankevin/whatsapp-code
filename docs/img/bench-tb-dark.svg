@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="698" viewBox="0 0 1120 698" role="img" aria-label="Terminal-Bench 2.1: Score">
 <title>Terminal-Bench 2.1: Score</title>
-<desc>Claude Fable 5 (xhigh, Claude Code): 83.8%; GPT-5.5 (xhigh, Codex): 83.2%; Muse Spark 1.2 (Muse Code): 82.9%; Muse paid, end check (via WhatsApp, 8/10): 80.0%; Grok 4.5 (high, Cursor CLI): 79.3%; Claude Opus 4.8 (high, Claude Code): 78.9%; GPT-5.6 Terra (max, Codex): 78.4%; Muse paid, reasoning on (via WhatsApp, 10/13): 76.9%; GPT-5.6 Sol (max, Codex): 76.2%; Muse Spark 1.1 (xhigh, mini-SWE-agent): 76.2%; GPT-5.6 Luna (max, Codex): 75.7%; Claude Sonnet 5 (high, Claude Code): 74.6%; Gemini 3 Pro (high, Terminus 2): 73.9%; Muse free, reasoning off (via WhatsApp, 21/29): 72.4%; Claude Opus 4.7 (max, Claude Code): 68.9%; Meta AI CLIPPY (via WhatsApp, 26/38): 68.4%; Muse free, reasoning on (via WhatsApp, 32/47): 68.1%; Gemini 3.1 Pro (high, Gemini CLI): 65.8%; GLM-5.1 (max, Claude Code): 58.7%; Meta AI Llama (via WhatsApp, 4/37): 10.8%</desc>
+<desc>Claude Fable 5 (xhigh, Claude Code): 83.8%; GPT-5.5 (xhigh, Codex): 83.2%; Muse Spark 1.2 (Muse Code): 82.9%; Muse paid, end check (via WhatsApp, 8/10): 80.0%; Grok 4.5 (high, Cursor CLI): 79.3%; Claude Opus 4.8 (high, Claude Code): 78.9%; GPT-5.6 Terra (max, Codex): 78.4%; Muse paid, reasoning on (via WhatsApp, 10/13): 76.9%; GPT-5.6 Sol (max, Codex): 76.2%; Muse Spark 1.1 (xhigh, mini-SWE-agent): 76.2%; GPT-5.6 Luna (max, Codex): 75.7%; Meta AI CLIPPY (via WhatsApp, 56/74): 75.7%; Claude Sonnet 5 (high, Claude Code): 74.6%; Gemini 3 Pro (high, Terminus 2): 73.9%; Muse free, reasoning off (via WhatsApp, 21/29): 72.4%; Claude Opus 4.7 (max, Claude Code): 68.9%; Muse free, reasoning on (via WhatsApp, 32/47): 68.1%; Gemini 3.1 Pro (high, Gemini CLI): 65.8%; GLM-5.1 (max, Claude Code): 58.7%; Meta AI Llama (via WhatsApp, 8/74): 10.8%</desc>
 <rect width="1120" height="698" rx="16" fill="#151514"/>
 <text x="32" y="62" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif" font-size="34" fill="#f2f1ec">Terminal-Bench 2.1: Score</text>
 <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
@@ -55,28 +55,28 @@
 <text x="654.6" y="183.2" text-anchor="middle" font-size="12.5" fill="#e4e3dc">75.7%</text>
 <use href="#logo-openai" x="643.6" y="404" width="22" height="22"/>
 <text transform="translate(659.6,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>GPT-5.6 Luna</tspan><tspan font-size="12" fill="#9a998f">  (max, Codex)</tspan></text>
-<path d="M684.8,392 V198.1 Q684.8,195.1 687.8,195.1 H714.3 Q717.3,195.1 717.3,198.1 V392 Z" fill="#d98a6e"/>
-<text x="701.1" y="186.1" text-anchor="middle" font-size="12.5" fill="#e4e3dc">74.6%</text>
-<use href="#logo-anthropic" x="690.1" y="404" width="22" height="22"/>
-<text transform="translate(706.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Claude Sonnet 5</tspan><tspan font-size="12" fill="#9a998f">  (high, Claude Code)</tspan></text>
-<path d="M731.3,392 V199.9 Q731.3,196.9 734.3,196.9 H760.8 Q763.8,196.9 763.8,199.9 V392 Z" fill="#3fb96a"/>
-<text x="747.5" y="187.9" text-anchor="middle" font-size="12.5" fill="#e4e3dc">73.9%</text>
-<use href="#logo-google" x="736.5" y="404" width="22" height="22"/>
-<text transform="translate(752.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Gemini 3 Pro</tspan><tspan font-size="12" fill="#9a998f">  (high, Terminus 2)</tspan></text>
-<rect x="771.8" y="94" width="44.5" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
-<path d="M777.7,392 V203.8 Q777.7,200.8 780.7,200.8 H807.2 Q810.2,200.8 810.2,203.8 V392 Z" fill="#25d366"/>
-<text x="794.0" y="191.8" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">72.4%</text>
-<use href="#logo-whatsapp" x="783.0" y="404" width="22" height="22"/>
-<text transform="translate(799.0,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Muse free, reasoning off</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 21/29</tspan></text>
-<path d="M824.2,392 V213.1 Q824.2,210.1 827.2,210.1 H853.7 Q856.7,210.1 856.7,213.1 V392 Z" fill="#d98a6e"/>
-<text x="840.4" y="201.1" text-anchor="middle" font-size="12.5" fill="#e4e3dc">68.9%</text>
-<use href="#logo-anthropic" x="829.4" y="404" width="22" height="22"/>
-<text transform="translate(845.4,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Claude Opus 4.7</tspan><tspan font-size="12" fill="#9a998f">  (max, Claude Code)</tspan></text>
-<rect x="864.7" y="94" width="44.5" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
-<path d="M870.6,392 V214.4 Q870.6,211.4 873.6,211.4 H900.2 Q903.2,211.4 903.2,214.4 V392 Z" fill="#25d366"/>
-<text x="886.9" y="202.4" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">68.4%</text>
-<use href="#logo-whatsapp" x="875.9" y="404" width="22" height="22"/>
-<text transform="translate(891.9,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Meta AI CLIPPY</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 26/38</tspan></text>
+<rect x="678.8" y="94" width="44.5" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
+<path d="M684.8,392 V195.2 Q684.8,192.2 687.8,192.2 H714.3 Q717.3,192.2 717.3,195.2 V392 Z" fill="#25d366"/>
+<text x="701.1" y="183.2" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">75.7%</text>
+<use href="#logo-whatsapp" x="690.1" y="404" width="22" height="22"/>
+<text transform="translate(706.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Meta AI CLIPPY</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 56/74</tspan></text>
+<path d="M731.3,392 V198.1 Q731.3,195.1 734.3,195.1 H760.8 Q763.8,195.1 763.8,198.1 V392 Z" fill="#d98a6e"/>
+<text x="747.5" y="186.1" text-anchor="middle" font-size="12.5" fill="#e4e3dc">74.6%</text>
+<use href="#logo-anthropic" x="736.5" y="404" width="22" height="22"/>
+<text transform="translate(752.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Claude Sonnet 5</tspan><tspan font-size="12" fill="#9a998f">  (high, Claude Code)</tspan></text>
+<path d="M777.7,392 V199.9 Q777.7,196.9 780.7,196.9 H807.2 Q810.2,196.9 810.2,199.9 V392 Z" fill="#3fb96a"/>
+<text x="794.0" y="187.9" text-anchor="middle" font-size="12.5" fill="#e4e3dc">73.9%</text>
+<use href="#logo-google" x="783.0" y="404" width="22" height="22"/>
+<text transform="translate(799.0,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Gemini 3 Pro</tspan><tspan font-size="12" fill="#9a998f">  (high, Terminus 2)</tspan></text>
+<rect x="818.2" y="94" width="44.5" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
+<path d="M824.2,392 V203.8 Q824.2,200.8 827.2,200.8 H853.7 Q856.7,200.8 856.7,203.8 V392 Z" fill="#25d366"/>
+<text x="840.4" y="191.8" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">72.4%</text>
+<use href="#logo-whatsapp" x="829.4" y="404" width="22" height="22"/>
+<text transform="translate(845.4,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Muse free, reasoning off</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 21/29</tspan></text>
+<path d="M870.6,392 V213.1 Q870.6,210.1 873.6,210.1 H900.2 Q903.2,210.1 903.2,213.1 V392 Z" fill="#d98a6e"/>
+<text x="886.9" y="201.1" text-anchor="middle" font-size="12.5" fill="#e4e3dc">68.9%</text>
+<use href="#logo-anthropic" x="875.9" y="404" width="22" height="22"/>
+<text transform="translate(891.9,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Claude Opus 4.7</tspan><tspan font-size="12" fill="#9a998f">  (max, Claude Code)</tspan></text>
 <rect x="911.1" y="94" width="44.5" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
 <path d="M917.1,392 V215.3 Q917.1,212.3 920.1,212.3 H946.6 Q949.6,212.3 949.6,215.3 V392 Z" fill="#25d366"/>
 <text x="933.4" y="203.3" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">68.1%</text>
@@ -94,7 +94,7 @@
 <path d="M1056.5,392 V366.5 Q1056.5,363.5 1059.5,363.5 H1086.0 Q1089.0,363.5 1089.0,366.5 V392 Z" fill="#25d366"/>
 <text x="1072.8" y="354.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">10.8%</text>
 <use href="#logo-whatsapp" x="1061.8" y="404" width="22" height="22"/>
-<text transform="translate(1077.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Meta AI Llama</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 4/37</tspan></text>
+<text transform="translate(1077.8,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Meta AI Llama</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 8/74</tspan></text>
 <line x1="159" y1="392" x2="1096" y2="392" stroke="#3a3a36"/>
 <use href="#logo-whatsapp" x="704" y="38" width="22" height="22"/><text x="1096" y="55" text-anchor="end" font-size="15" fill="#e4e3dc">This work: Meta AI in WhatsApp, driving Claude Code</text>
 </g>
