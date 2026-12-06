@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1240" height="707" viewBox="0 0 1240 707" role="img" aria-label="SWE-bench Verified: Score">
 <title>SWE-bench Verified: Score</title>
-<desc>Claude Opus 5 (): 97.0%; GPT-5.6 Sol (): 96.2%; Claude Fable 5 (): 95.0%; Muse Spark 1.2 (): 86.6%; Claude Opus 4.8 (Claude Code): 85.8%; Meta AI CLIPPY (via WhatsApp, 87/106): 82.1%; Muse Spark 1.1 (): 82.0%; Gemini 3.7 Flash (): 80.8%; Muse (before Dec 1) (via WhatsApp, 39/49): 79.6%; Muse paid, reasoning off (via WhatsApp, 170/216): 78.7%; Muse paid, reasoning on (via WhatsApp, 169/216): 78.2%; Claude Opus 4.5 (high): 76.8%; Gemini 3 Flash (high): 75.8%; MiniMax M2.5 (high): 75.8%; Muse Spark (): 74.4%; GLM-5 (high): 72.8%; GPT-5.2 Codex (): 72.8%; Kimi K2.5 (high): 70.8%; DeepSeek V3.2 (high): 70.0%; Devstral Small 2512 (): 56.4%; Qwen3-Coder 480B (): 55.4%; gpt-oss-120b (): 26.0%; Llama 4 Maverick (): 21.0%; Llama 4 Scout (): 9.1%; Meta AI Llama (via WhatsApp, 4/473): 0.8%</desc>
+<desc>Claude Opus 5 (): 97.0%; GPT-5.6 Sol (): 96.2%; Claude Fable 5 (): 95.0%; Muse Spark 1.2 (): 86.6%; Claude Opus 4.8 (Claude Code): 85.8%; Meta AI CLIPPY (via WhatsApp, 87/106): 82.1%; Muse Spark 1.1 (): 82.0%; Gemini 3.7 Flash (): 80.8%; Muse (before Dec 1) (via WhatsApp, 39/49): 79.6%; Muse paid, reasoning off (via WhatsApp, 170/216): 78.7%; Muse paid, reasoning on (via WhatsApp, 169/216): 78.2%; Claude Opus 4.5 (high): 76.8%; Gemini 3 Flash (high): 75.8%; MiniMax M2.5 (high): 75.8%; Muse Spark (): 74.4%; GLM-5 (high): 72.8%; GPT-5.2 Codex (): 72.8%; Kimi K2.5 (high): 70.8%; DeepSeek V3.2 (high): 70.0%; Devstral Small 2512 (): 56.4%; Qwen3-Coder 480B (): 55.4%; gpt-oss-120b (): 26.0%; Llama 4 Maverick (): 21.0%; Llama 4 Scout (): 9.1%; Meta AI Llama (via WhatsApp, 5/499): 1.0%</desc>
 <rect width="1240" height="707" rx="16" fill="#151514"/>
 <text x="32" y="62" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif" font-size="34" fill="#f2f1ec">SWE-bench Verified: Score</text>
 <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
@@ -110,10 +110,10 @@
 <use href="#logo-meta" x="1135.5" y="404" width="22" height="22"/>
 <text transform="translate(1151.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Llama 4 Scout</tspan></text>
 <rect x="1170.5" y="94" width="44.0" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
-<path d="M1176.4,392 V392.0 Q1176.4,389.8 1178.7,389.8 H1206.4 Q1208.6,389.8 1208.6,392.0 V392 Z" fill="#25d366"/>
-<text x="1192.5" y="380.8" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">0.8%</text>
+<path d="M1176.4,392 V392.0 Q1176.4,389.4 1179.1,389.4 H1206.0 Q1208.6,389.4 1208.6,392.0 V392 Z" fill="#25d366"/>
+<text x="1192.5" y="380.4" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e4e3dc">1.0%</text>
 <use href="#logo-whatsapp" x="1181.5" y="404" width="22" height="22"/>
-<text transform="translate(1197.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Meta AI Llama</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 4/473</tspan></text>
+<text transform="translate(1197.5,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Meta AI Llama</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, 5/499</tspan></text>
 <line x1="58" y1="392" x2="1215.5385072" y2="392" stroke="#3a3a36"/>
 <use href="#logo-whatsapp" x="823" y="38" width="22" height="22"/><text x="1215.5385072" y="55" text-anchor="end" font-size="15" fill="#e4e3dc">This work: Meta AI in WhatsApp, driving Claude Code</text>
 </g>
