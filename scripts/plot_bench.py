@@ -174,6 +174,10 @@ def refresh():
 
 
 SWE_ALLOWLIST = '2026-12-04T11:13:00Z'   # SWE agents behind harbor's agent-phase allowlist from here (qmuse start)
+# MUSE's SWE runs between the full-run start and the allowlist had an open network after MUSE had started looking up
+# upstream fixes (40 of these 68 did). The chart leaves out the whole window, chosen by time rather than by outcome;
+# EVALUATION.md also reports the conservative figure that counts the lookups as failures.
+SWE_LEAK_WINDOW = ('2026-12-04T04:56:00Z', SWE_ALLOWLIST)
 
 # Before z33 a compaction request whose transcript held large written files (Write contents, Edit strings) was
 # refused with the gateway's own 413 ("Context is N characters"), which Claude Code reads as a size error it
@@ -192,6 +196,8 @@ HOST_UNVERIFIABLE = {'path-tracing', 'path-tracing-reverse'}
 
 def void(r):
     if r.get('setup_failed') or r.get('gateway_error') or r['job'] in CONTAMINATED or r['task'] in HOST_UNVERIFIABLE:
+        return True
+    if r['arm'].startswith('muse') and r['bench'] == 'swe' and SWE_LEAK_WINDOW[0] <= (r.get('started_at') or '') < SWE_LEAK_WINDOW[1]:
         return True   # never reached the model, the gateway ended it, or another session interfered
     # A CLIPPY attempt that fell back to the standard backend (any LLAMA_PROD reply) is not a CLIPPY
     # result. Replies with no metadata ("unknown") do not count against it.

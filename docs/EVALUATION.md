@@ -212,6 +212,18 @@ A model that sent no valid call after the gateway's repair counts as a failure. 
 
 95% intervals are wide: about ±11-16 points at 25-50 tasks, and ±25 at 10.
 
+**Full run, Muse (December 3-6, complete).** Kevin asked for the full benchmarks, so the SWE-bench Verified selection was extended to all 500 tasks in the same SHA-256 order (the first 50 are the original sample). Muse, on the paid plan, has a valid attempt on all 500 SWE-bench tasks and on all 74 Terminal-Bench tasks that this host can verify. Each task ran once, alternating reasoning on and off by position.
+
+| Muse, paid plan | Score | 95% interval |
+|---|---|---|
+| **SWE-bench Verified, clean** (the first 50, plus every run behind the network allowlist) | **339/432 = 78.5%** | ±3.9 |
+| SWE-bench Verified, all 500, with the 40 upstream lookups counted as failures | 365/500 = 73.0% | ±3.9 |
+| SWE-bench Verified, clean: reasoning on / off | 169/216 = 78.2% / 170/216 = 78.7% | |
+| **Terminal-Bench 2.1** (74 tasks) | **58/74 = 78.4%** | ±9.4 |
+| *Published: Muse Spark 1.1 / 1.2* | *SWE 82.0% / 86.6%; Terminal-Bench 76.2% / 82.9%* | |
+
+On Terminal-Bench, the paid runs are first contact for block 8. The free plan had attempted the other blocks two to five days earlier; Muse could not recall them when asked. The 68 SWE tasks that ran with an open network (December 4, 04:56-06:13 EST) cannot be re-measured cleanly, because Muse saw their fixes. CLIPPY and Llama are still running (CLIPPY is limited to about 800 replies a day).
+
 **Solution leakage and the network allowlist (December 4).** The benchmark containers had internet access. During the full run, Muse began looking up its tasks' upstream fixes on GitHub (commit history, issue timelines, the fixing pull request) and applying them, for example `curl .../sphinx-doc/sphinx/commit/<sha>.diff` and `git apply`. `scripts/checks/upstream_fetch.py` finds every run whose commands fetched the task's own repository or package from GitHub, GitLab or PyPI.
 - Muse after December 1: 39 of 117 SWE runs, all in the full run (none in the first 50), and all 39 passed.
 - Muse before December 1: 1 of 50.
