@@ -156,7 +156,12 @@ def refresh():
             # missing for linux/amd64 on December 4: the model was never called.
             bool(r.get('exception')) and not list((EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt'))) or (
             # Docker itself went away mid-task (the evals VM's daemon died, December 5 13:52).
-            'Cannot connect to the Docker daemon' in (r.get('exception_message') or ''))
+            'Cannot connect to the Docker daemon' in (r.get('exception_message') or '')) or (
+            # The agent process was cut off from outside (docker exec lost: exit 255, no final result), as when the
+            # evals VM wedged on December 8 13:44. Claude Code's own failures exit 1 with a result line.
+            r.get('exception') == 'NonZeroAgentExitCodeError' and 'exit 255' in (r.get('exception_message') or '')
+            and not any('"type":"result"' in line for path in (EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt')
+                        for line in open(path, errors='replace')))
     BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error', 'fetched_upstream') if k in r}) + '\n'
                                      for r in rows))
     out = []
