@@ -113,6 +113,31 @@ PUBLISHED = {
         ('Gemini 3.1 Pro', 'high, Gemini CLI', 65.8, 'google', 'T6'),
         ('GLM-5.1', 'max, Claude Code', 58.7, 'zai', 'T6'),
     ],
+    # December 15 (Kevin: "can we move to swe-bench pro and terminal-bench 4.1?").
+    'tb41': [  # official Terminal-Bench 4.1 leaderboard (T1, September 2026), 66 tasks x 5; Artificial Analysis (T3), 66 x 3
+        ('Claude Opus 5.5', 'max, Claude Code', 65.8, 'anthropic', 'T1'),
+        ('Claude Fable 5.2', 'max, Claude Code', 65.8, 'anthropic', 'T1'),
+        ('Gemini 4 Carbon', 'high, Antigravity CLI', 64.5, 'google', 'T1'),
+        ('Claude Sonnet 5.5', 'max, Claude Code', 63.9, 'anthropic', 'T1'),
+        ('GPT-6.2 Astra', 'max, Codex', 62.1, 'openai', 'T1'),
+        ('Muse Wonder Full', 'Muse Code, Artificial Analysis', 59.6, 'meta', 'T3'),
+        ('Muse Wonder', 'Muse Code', 47.0, 'meta', 'T1'),
+        ('Muse Ember', 'Muse Code', 30.6, 'meta', 'T1'),
+        ('Muse Spark 1.3', 'Muse Code', 14.8, 'meta', 'T1'),
+    ],
+    'swepro': [  # Scale's SWE-bench Pro public leaderboard (P1): public set, 731 tasks; * = mini-swe-agent, others SWE-agent
+        ('Muse Spark 1.1', 'mini-swe-agent', 61.5, 'meta', 'P1'),
+        ('GPT-5.4', 'xhigh, mini-swe-agent', 59.1, 'openai', 'P1'),
+        ('Muse Spark', 'mini-swe-agent', 55.0, 'meta', 'P1'),
+        ('Claude Opus 4.6', 'thinking, mini-swe-agent', 51.9, 'anthropic', 'P1'),
+        ('Gemini 3.1 Pro', 'thinking, mini-swe-agent', 46.1, 'google', 'P1'),
+        ('Claude Opus 4.5', 'SWE-agent', 45.9, 'anthropic', 'P1'),
+        ('GPT-5.2 Codex', 'SWE-agent', 41.0, 'openai', 'P1'),
+        ('Qwen3-Coder 480B', 'SWE-agent', 38.7, 'qwen', 'P1'),
+        ('Kimi K2', 'SWE-agent', 27.7, 'moonshot', 'P1'),
+        ('gpt-oss-120b', 'SWE-agent', 16.2, 'openai', 'P1'),
+        ('Llama 4 Maverick', 'SWE-agent', 5.2, 'meta', 'P1'),
+    ],
     'bugsjs': [  # single turn, the buggy function and failing test given, plausible patches (B5); GenProgJS (B3)
         ('o3-mini', 'single turn', 51.4, 'openai', 'B5'),
         ('Claude 3.7 Sonnet', 'single turn', 42.4, 'anthropic', 'B5'),
@@ -120,7 +145,8 @@ PUBLISHED = {
         ('GenProgJS', 'genetic programming', 8.8, None, 'B3'),
     ],
 }
-TITLES = {'swe': 'SWE-bench Verified: Score', 'tb': 'Terminal-Bench 2.1: Score', 'bugsjs': 'BugsJS: Score'}
+TITLES = {'swe': 'SWE-bench Verified: Score', 'tb': 'Terminal-Bench 2.1: Score', 'bugsjs': 'BugsJS: Score',
+          'tb41': 'Terminal-Bench 4.1: Score', 'swepro': 'SWE-bench Pro (public): Score'}
 
 
 def refresh():

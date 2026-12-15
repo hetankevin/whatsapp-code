@@ -56,6 +56,15 @@ Default agent time limits, derived from the official task files [T5-T7]: Termina
 
 Artificial Analysis's Coding Agent Index uses Terminal-Bench 4.1 (66 tasks × 3 attempts) as one component; on December 1 it listed, for example, Claude Code + Opus 5.5 at 64.6%, Muse Code + Muse Wonder Full at 59.6% and Muse Code + Muse Spark 1.3 at 29.8% [T3, T4].
 
+## SWE-bench Pro (public set, 731 tasks)
+
+| Harness | Model | Resolve rate | Source |
+|---|---|---|---|
+| mini-swe-agent | Muse Spark 1.1 / GPT-5.4 xhigh / Muse Spark / Claude Opus 4.6 thinking / Gemini 3.1 Pro thinking | 61.5 / 59.1 / 55.0 / 51.9 / 46.1% (±3.1-3.6) | P1 |
+| SWE-agent | Claude Opus 4.5 / Claude Sonnet 4.5 / GPT-5.2 Codex / Qwen3-Coder 480B / Kimi K2 / gpt-oss-120b / Llama 4 Maverick | 45.9 / 43.6 / 41.0 / 38.7 / 27.7 / 16.2 / 5.2% | P1 |
+
+Scale's board had no Claude 5, GPT-5.6/6 or Muse Wonder entry when read (December 15); no measured SWE-bench Pro score for those was found.
+
 ## Meta AI in WhatsApp
 
 Meta said Muse Spark powers Meta AI and is coming to Meta AI in WhatsApp (April and May 2026) [M1], and that Muse Spark 1.1 is the updated model powering Meta AI (July 2026) [S8]. The Muse agent is powered by Muse Spark and usable in WhatsApp [M2]. No benchmark run on Meta AI as served in WhatsApp was found, and nothing public mentions the CLIPPY backend label seen in its reply metadata.
@@ -85,6 +94,7 @@ Meta said Muse Spark powers Meta AI and is coming to Meta AI in WhatsApp (April 
 - S7 https://arxiv.org/abs/2606.12429
 - S8 https://ai.meta.com/static-resource/muse-spark-1-1-evaluation-report
 - T1 https://www.tbench.ai/leaderboard
+- P1 https://labs.scale.com/leaderboard/swe_bench_pro_public (SWE-bench Pro public set, 731 tasks; SWE-agent, entries marked * mini-swe-agent; turn limit 250; read December 15)
 - T2 https://arxiv.org/abs/2601.11868 (table 2)
 - T3 https://artificialanalysis.ai/agents/coding-agents
 - T4 https://artificialanalysis.ai/methodology/coding-agents-benchmarking
