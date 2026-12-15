@@ -136,6 +136,17 @@ def ensure_egress_sidecar():
     print('rebuilt the egress sidecar for linux/amd64 and linux/arm64', flush=True)
 
 
+VM_CPUS = 6   # colima profile evals
+
+
+def task_cpus(args, task):
+    import tomllib
+    try:
+        return float((tomllib.loads((TASK_DIRS[args.bench] / task / 'task.toml').read_text()).get('environment') or {}).get('cpus') or 1)
+    except (OSError, ValueError):
+        return None
+
+
 def harbor_command(args, task, job_name):
     command = [str(HARBOR), 'run', '-p', str(TASK_DIRS[args.bench] / task), '--env', 'docker',
                # Claude Code with the launcher's flags (scripts/harbor_whatsapp_agent.py).
@@ -152,6 +163,11 @@ def harbor_command(args, task, job_name):
         command += ['--ae', f'{name}={value}']
     # Terminal-Bench 2.1 runs with its own time limits (10 minutes to 3.3 hours),
     # as its leaderboard requires.
+    # Tasks that ask for more CPUs than the evals VM has (Terminal-Bench 4.1: 8 and 16; the VM has 6) would not start:
+    # cap them at the VM's CPUs (slower, but they run); run_bench records the cap.
+    wanted = task_cpus(args, task)
+    if wanted and wanted > VM_CPUS:
+        command += ['--override-cpus', str(VM_CPUS)]
     return command
 
 
@@ -257,6 +273,7 @@ def main():
                   'runner_revision': runner_revision, 'gateway_port': args.port,
                   'claude_version': CLAUDE_VERSION, 'bot': health.get('bot'), 'caps': health.get('caps'),
                   'confirm_end': bool(health.get('confirmEnd')),
+                  'cpus_capped': (task_cpus(args, task) or 0) > VM_CPUS,
                   'backends': backends_since(offset), **outcome}
         with open(args.jobs / 'results.jsonl', 'a') as out:
             out.write(json.dumps(record) + '\n')
