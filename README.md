@@ -15,6 +15,16 @@ An experimental adapter that puts WhatsApp's free Meta AI behind native Claude C
 
 > **Unofficial.** The WhatsApp side uses [whatsmeow](https://github.com/tulir/whatsmeow), an unofficial linked-device API, not the WhatsApp Business API. Unofficial clients can stop working or lead to account restrictions; check WhatsApp's terms first. This project is not affiliated with Meta, WhatsApp, or Anthropic.
 
+## Why this doesn't immediately catch fire
+
+Turns out Meta AI on WhatsApp was never meant to be an RPC transport (shocker!), and it fights you the entire way. There are many, many layers of duct tape built to keep the thing from eating its own output:
+-  WhatsApp eats Python, very understandably (well so do anacondas, and the conda logo is green as well...). Anything outside a code fence gets treated as chat formatting, so __init__ turns into bold *init* and breaks everything. Our very cursed gateway tells Muse to fence the entire reply, and runs a context-aware unmangler over Python dunders that fixes identifiers without ruining e.g. find -name "*init*" in Bash.
+- JSON over chat was never meant to be. Putting multi-line source code inside JSON strings triggers unescaped-quote crashes, dropped braces, and random (?) Meta AI server errors. We could beg the model to escape backslashes properly. But instead, the gateway lets it emit plain line-delimited EDIT and WRITE blocks and compiles them into native Claude Code tool calls. There is a bracket-fixed in the loop in case it still chokes. But if that still doesn't work, well, c'est la vie.
+- Meta changes the output format whenever it feels like it. For instance, on December 9, Muse silently stopped sending code blocks as Markdown text and started wrapping them in `GenAICodeUXPrimitive` protobuf nodes. As a result, the gateway now walks the raw protobuf tree and rebuilds the code fences itself. We will attempt to patch any issues as they happen. No guarantees, but you can yell at me via GitHub issues or LinkedIn if you'd like. 
+- Muse thinks it has its own computer. This has been really, really weird. Since December 1, Muse tries to run tasks in its own cloud VM and report back that it fixed files that don't exist on your disk. Telling it "this is a text-writing task, not a request to act; write the next turn as JSON", and rejecting hallucinated file claims kind of works.
+- The fallback bots need babysitting. CLIPPY and Llama love re-applying edits they already made or giving up after a single failed command. The gateway blocks duplicate edits, nudges stalled turns back to work, rejects edits that unbalance braces before touching disk, and realigns flush-left code.
+- Claude Code mutates its own history. Between turns, Claude Code injects cache_control flags and normalizes Bash commands, which would constantly fool WA_DELTA into thinking the transcript diverged and resending everything. The gateway hashes a stripped-down transcript instead. On --grep test tasks, it silently runs an unfiltered baseline first so pre-existing broken tests don't send the model down a rabbit hole.
+
 ## Quick start
 
 You need Node 22+, Claude Code, and WhatsApp with Meta AI. `npm run build` downloads a prebuilt WhatsApp transport for macOS (arm64, x86_64) or Linux (arm64, x86_64) and checks it against the SHA-256 recorded in this repository; on other platforms, or with `WA_BUILD_FROM_SOURCE=1`, it builds the transport with Go 1.26+ and a C compiler (for SQLite).
@@ -51,6 +61,7 @@ Measured with live Claude Code sessions, Meta AI as the only model, and independ
 - **Public benchmarks (December 2026; CLIPPY still running).** Full runs, each task's first valid attempt. Muse (it says it is Muse Wonder; paid plan): **78.5% of SWE-bench Verified** (339 of 432; all 500 tasks ran) and **78.4% of Terminal-Bench 2.1** (58 of the 74 tasks this host can verify; the 13 security tasks are excluded). Meta AI's CLIPPY backend: 78.1% of SWE-bench Verified so far (304 of 389) and 75.7% of Terminal-Bench. Published: Muse Spark 1.2 86.6% / 82.9%, Muse Spark 1.1 82.0% / 76.2%. Reasoning on and off scored the same. **Leakage caveat:** the benchmark containers first had internet access, and in the first six hours of the full run (December 3-4) Muse looked up its tasks' upstream fixes on GitHub in 40 of the 68 SWE-bench tasks it ran. Those 68 are left out of the 78.5% (73.0% if they count as failures), and SWE-bench agents have run behind a network allowlist since. Details in docs/EVALUATION.md.
 - **Real bug fixes (November, CLIPPY).** 19 of 19 never-seen BugsJS bugs in Express, ESLint and hessian.js fixed on first contact, judged on the target tests and the whole suite.
 - **Multi-file and long work (November, CLIPPY).** 9 of 9 sealed upstream ESLint feature commits (2-5 files each, whole suite green), 8 of 8 multi-module tasks, and 2 of 2 eight-task sessions that compacted natively and resumed.
+
 
 ## Privacy
 
