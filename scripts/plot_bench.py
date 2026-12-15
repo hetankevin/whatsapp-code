@@ -51,7 +51,7 @@ THEMES = {
 # Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
 # Chart labels stay short (long ones run off the left edge); the README and EVALUATION name the model
 # (Muse identifies itself as Muse Wonder on both plans) and explain the arms.
-SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent': 'Muse Wonder, free plan', 'muse-paid': 'Muse Wonder',
+SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent': 'Muse Wonder', 'muse-paid': 'Muse Wonder',
          'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse Wonder, free plan', 'muse-paid': 'Muse Wonder (paid)',
         'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
@@ -90,6 +90,14 @@ PUBLISHED = {
         ('Llama 4 Scout', '', 9.1, 'meta', 'S1'),
     ],
     'tb': [  # official Terminal-Bench 2.1 submissions (T6), 89 tasks x 5, except Muse Spark 1.2 (Meta's chart, S6)
+        # Vals.ai (V1): newer frontier models, one harness (Terminus 2) for all, pass@1; Kevin, December 15: "where are the
+        # other more sota models". Muse Spark 1.2 appears twice: Terminus 2 here, Muse Code (Meta's chart) below.
+        ('Claude Opus 5.5', 'Terminus 2, Vals', 87.64, 'anthropic', 'V1'),
+        ('GPT-6 Astra', 'Terminus 2, Vals', 87.27, 'openai', 'V1'),
+        ('Claude Fable 5.1', 'Terminus 2, Vals', 85.02, 'anthropic', 'V1'),
+        ('Claude Sonnet 5.5', 'Terminus 2, Vals', 83.15, 'anthropic', 'V1'),
+        ('Muse Spark 1.3 Max', 'Terminus 2, Vals', 79.03, 'meta', 'V1'),
+        ('Muse Spark 1.2', 'Terminus 2, Vals', 69.66, 'meta', 'V1'),
         ('Claude Fable 5', 'xhigh, Claude Code', 83.8, 'anthropic', 'T6'),
         ('GPT-5.5', 'xhigh, Codex', 83.2, 'openai', 'T6'),
         ('Muse Spark 1.2', 'Muse Code', 82.9, 'meta', 'S6'),
@@ -280,10 +288,13 @@ def symbols(orgs, t):
 def chart(bench, t):
     bars = [dict(name=m, detail=d, value=v, org=o, ours=False) for m, d, v, o, _ in PUBLISHED[bench]]
     for arm, (k, n) in ours(bench).items():
-        # Kevin, December 15: drop the pre-December-1 Muse bar (it is in EVALUATION.md).
-        if n >= MIN_N and arm != 'muse':
+        # Kevin, December 15: drop the pre-December-1 Muse bar and the free-plan Muse Wonder bar (both in EVALUATION.md).
+        if n >= MIN_N and arm not in ('muse', 'muse-agent'):
+            # Kevin, December 15: mark which runs used a paid plan. Muse's paid arm ran on Kevin's subscription;
+            # everything else (Muse before December 2, CLIPPY, LLAMA) is consumer WhatsApp Meta AI at no cost.
+            plan = 'paid' if arm == 'muse-paid' else 'free'
             bars.append(dict(name=SHORT[arm],
-                             detail=f'via WhatsApp, {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
+                             detail=f'via WhatsApp, {plan}, {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
     bars.sort(key=lambda b: (-b['value'], b['ours']))
     width, right = 1120, 1096
     top, base = 128, 392          # the 100% line and the baseline

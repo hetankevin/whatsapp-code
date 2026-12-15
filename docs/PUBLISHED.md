@@ -42,6 +42,7 @@ Default agent time limits, derived from the official task files [T5-T7]: Termina
 | 4.1 | Muse Code | Muse Wonder / Muse Ember / Muse Spark 1.3 | 47.0 / 30.6 / 14.8% | | T1 |
 | 4.0 | Claude Code | Opus 5.5 | 66.4% (Anthropic); 64.85% (official submission) | | S4, T5 |
 | 2.1 | Claude Code | Fable 5 xhigh / Opus 4.8 high | 83.8 / 78.9% | 89 tasks × 5 trials | T6 |
+| 2.1 | Terminus 2 (Vals.ai) | Claude Opus 5.5 / GPT-6 Astra / GPT-5.6 Sol / Claude Fable 5.1 / Claude Sonnet 5.5 / Muse Spark 1.3 Max / Muse Spark 1.2 | 87.64 / 87.27 / 85.77 / 85.02 / 83.15 / 79.03 / 69.66% | One harness for every model, pass@1, 89 tasks; page archived, "As of October 1, 2026" | V1 |
 | 2.1 | Codex | GPT-5.5 xhigh | 83.2% | | T6 |
 | 2.1 | mini-SWE-agent | Muse Spark 1.1 | 76.2% | | T6 (July 2026) |
 | 2.1 | Gemini CLI | Gemini 3.1 Pro | 65.8% | | T6 |
@@ -89,6 +90,7 @@ Meta said Muse Spark powers Meta AI and is coming to Meta AI in WhatsApp (April 
 - T4 https://artificialanalysis.ai/methodology/coding-agents-benchmarking
 - T5 https://github.com/harbor-framework/terminal-bench (tags v4.0.0 and v4.1.0)
 - T6 https://github.com/harbor-framework/terminal-bench-2-1 (leaderboard/submissions, 20 files read December 1)
+- V1 https://www.vals.ai/benchmarks/terminal-bench-2-1 (Vals.ai Terminal-Bench 2.1 leaderboard, Terminus 2 harness; archived, updated October 1, 2026; read December 15)
 - T7 https://github.com/harbor-framework/terminal-bench-2
 - M1 https://about.fb.com/news/2026/04/introducing-muse-spark-meta-superintelligence-labs/
 - M2 https://about.fb.com/newsroom/2026/09/introducing-muse-personal-ai-agent/
