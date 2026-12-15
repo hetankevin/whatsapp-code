@@ -191,7 +191,7 @@ SWE_LEAK_WINDOW = ('2026-12-04T04:56:00Z', SWE_ALLOWLIST)
 # refused with the gateway's own 413 ("Context is N characters"), which Claude Code reads as a size error it
 # cannot fix: compaction failed ("media_unstrippable") and the session ended "Prompt is too long". Those runs
 # are void (z32 raised the body limit but missed this cause); later ones count. Set when z33 goes live.
-Z38_LIVE = '2026-12-15T23:59:00Z'   # set when z38 (Muse code-element replies) goes live
+Z38_LIVE = '2026-12-15T01:53:32Z'   # deploy-z38.sh, 20:53:32 EST December 14
 Z33_LIVE = '2026-12-02T18:23:02Z'  # deploy-z33.sh resumed the queues at 13:23:02 EST
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
