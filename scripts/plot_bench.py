@@ -243,6 +243,9 @@ def ours(bench):
         # Terminal-Bench trials 2-5 (labels rep2..rep5, December 7 on) feed the 5-trial mean, never a first attempt.
         if re.search(r'-rep[2-5][a-j]?$', r['job']):
             continue
+        # Reruns of the SWE leak window (December 15 on, label clean*) are reported in EVALUATION.md, not as first attempts.
+        if re.search(r'-clean\d*$', r['job']):
+            continue
         first.setdefault((r['arm'], r['task']), r)
     for (arm, _), r in first.items():
         solved, total = result.get(arm, (0, 0))
