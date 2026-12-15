@@ -30,8 +30,10 @@ HARBOR = EV / 'bench-venv/bin/harbor'
 TOKEN_FILE = Path.home() / 'Library/Application Support/whatsapp-code/gateway-token'
 CLAUDE_VERSION = '2.1.328'
 BOTS = {'llama': '867051314767696@bot', 'clippy': '867051314767696@bot', 'muse': '1807055946647697@bot'}
-TASK_DIRS = {'swe': BENCH / 'tasks/swe-bench-verified', 'tb': BENCH / 'tasks/terminal-bench-2-1'}
-SELECTION_KEYS = {'swe': 'swe_bench_verified', 'tb': 'terminal_bench_2_1'}
+TASK_DIRS = {'swe': BENCH / 'tasks/swe-bench-verified', 'tb': BENCH / 'tasks/terminal-bench-2-1',
+             # December 15 (Kevin: "can we move to swe-bench pro and terminal-bench 4.1?")
+             'swepro': BENCH / 'tasks/swe-bench-pro', 'tb41': BENCH / 'tasks/terminal-bench-4-1'}
+SELECTION_KEYS = {'swe': 'swe_bench_verified', 'tb': 'terminal_bench_2_1', 'swepro': 'swe_bench_pro', 'tb41': 'terminal_bench_4_1'}
 # The environment src/launch.mjs gives Claude Code, minus what harbor sets itself
 # (base URL, token, model aliases, nonessential traffic).
 AGENT_ENV = {
@@ -187,8 +189,8 @@ def main():
            'PYTHONPATH': str(Path(__file__).resolve().parent),
            'ANTHROPIC_AUTH_TOKEN': token, **AGENT_ENV}
     env.pop('ANTHROPIC_API_KEY', None)
-    if args.bench == 'swe':
-        env['DOCKER_DEFAULT_PLATFORM'] = 'linux/amd64'  # SWE-bench images exist for x86_64 only
+    if args.bench in ('swe', 'swepro'):
+        env['DOCKER_DEFAULT_PLATFORM'] = 'linux/amd64'  # SWE-bench (and Pro) images exist for x86_64 only
     # harbor_whatsapp_agent.py uploads the Claude Code release binary and ripgrep
     # instead of apt-installing nodejs and npm in every container.
     env['WA_LOCAL_SETUP'] = '1'
@@ -234,7 +236,7 @@ def main():
         offset = reply_log_offset()
         begin = time.time()
         print('running', job_name, 'quota wait', quota_wait, flush=True)
-        if args.bench == 'swe':
+        if args.bench in ('swe', 'swepro'):
             ensure_egress_sidecar()
         busy = docker_turn()
         begin = time.time()  # after any wait for a prune between blocks
