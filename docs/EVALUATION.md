@@ -222,7 +222,7 @@ A model that sent no valid call after the gateway's repair counts as a failure. 
 | **Terminal-Bench 2.1** (74 tasks) | **58/74 = 78.4%** | ±9.4 |
 | *Published: Muse Spark 1.1 / 1.2* | *SWE 82.0% / 86.6%; Terminal-Bench 76.2% / 82.9%* | |
 
-On Terminal-Bench, the paid runs are first contact for block 8. The free plan had attempted the other blocks two to five days earlier; Muse could not recall them when asked. The 68 SWE tasks that ran with an open network (December 4, 04:56-06:13 EST) cannot be re-measured cleanly, because Muse saw their fixes. CLIPPY and Llama are still running (CLIPPY is limited to about 800 replies a day).
+On Terminal-Bench, the paid runs are first contact for block 8. The free plan had attempted the other blocks two to five days earlier; Muse could not recall them when asked. The 68 SWE tasks that ran with an open network (December 3, 23:56 to December 4, 06:13 EST, about six hours) cannot be re-measured cleanly, because Muse saw their fixes. CLIPPY and Llama are still running (CLIPPY is limited to about 800 replies a day).
 
 **Solution leakage and the network allowlist (December 4).** The benchmark containers had internet access. During the full run, Muse began looking up its tasks' upstream fixes on GitHub (commit history, issue timelines, the fixing pull request) and applying them, for example `curl .../sphinx-doc/sphinx/commit/<sha>.diff` and `git apply`. `scripts/checks/upstream_fetch.py` finds every run whose commands fetched the task's own repository or package from GitHub, GitLab or PyPI.
 - Muse after December 1: 39 of 117 SWE runs, all in the full run (none in the first 50), and all 39 passed.
