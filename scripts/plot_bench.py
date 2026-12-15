@@ -51,11 +51,9 @@ THEMES = {
 # Shorter names for the chart labels (the legend says "Meta AI in WhatsApp, driving Claude Code").
 # Chart labels stay short (long ones run off the left edge); the README and EVALUATION name the model
 # (Muse identifies itself as Muse Wonder on both plans) and explain the arms.
-SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent-on': 'Muse free, reasoning on', 'muse-agent-off': 'Muse free, reasoning off',
-         'muse-paid-on': 'Muse paid, reasoning on', 'muse-paid-off': 'Muse paid, reasoning off',
-         'muse-paid-on-confirm': 'Muse paid, end check',
+SHORT = {'muse': 'Muse (before Dec 1)', 'muse-agent': 'Muse Wonder, free plan', 'muse-paid': 'Muse Wonder',
          'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
-ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent-on': 'Muse agent, reasoning on', 'muse-agent-off': 'Muse agent, reasoning off',
+ARMS = {'muse': 'Muse, before Dec 1 change', 'muse-agent': 'Muse Wonder, free plan', 'muse-paid': 'Muse Wonder (paid)',
         'muse-paid-on': 'Muse Wonder (paid), reasoning on', 'muse-paid-off': 'Muse Wonder (paid), reasoning off',
         'muse-paid-on-confirm': 'Muse Wonder (paid), reasoning on, end confirmation', 'llama': 'Meta AI Llama', 'clippy': 'Meta AI CLIPPY'}
 # Kevin subscribed to Muse on December 2 after its free weekly limit ran out (about 20:40Z); MUSE answered again
@@ -237,7 +235,9 @@ def ours(bench):
             # default capabilities (recorded as null, or not recorded before z28) include the reasoning one.
             plan = 'paid' if (r.get('started_at') or '') >= PAID_START else 'agent'
             # z37 A/B: runs with the end-of-task confirmation (port 8791) are an arm of their own.
-            r = {**r, 'arm': f"muse-{plan}-{'off' if r.get('caps') == 'none' else 'on'}" + ('-confirm' if r.get('confirm_end') else '')}
+            # Kevin, December 15: "merge the reasoning on/off runs since it seems like they do the same". One bar
+            # per plan; the on/off (and end-check) splits stay in EVALUATION.md.
+            r = {**r, 'arm': f'muse-{plan}'}
         if void(r):
             continue
         # Terminal-Bench trials 2-5 (labels rep2..rep5, December 7 on) feed the 5-trial mean, never a first attempt.
@@ -277,7 +277,8 @@ def symbols(orgs, t):
 def chart(bench, t):
     bars = [dict(name=m, detail=d, value=v, org=o, ours=False) for m, d, v, o, _ in PUBLISHED[bench]]
     for arm, (k, n) in ours(bench).items():
-        if n >= MIN_N:
+        # Kevin, December 15: drop the pre-December-1 Muse bar (it is in EVALUATION.md).
+        if n >= MIN_N and arm != 'muse':
             bars.append(dict(name=SHORT[arm],
                              detail=f'via WhatsApp, {k}/{n}', value=100 * k / n, org='whatsapp', ours=True))
     bars.sort(key=lambda b: (-b['value'], b['ours']))
