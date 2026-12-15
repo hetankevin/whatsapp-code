@@ -2728,10 +2728,18 @@ function unifiedText(data) {
   let parsed;
   try { parsed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { return ''; }
   const texts = [];
+  const fence = '\x60'.repeat(3);
   const visit = node => {
     if (Array.isArray(node)) return node.forEach(visit);
     if (!node || typeof node !== 'object') return;
     if (/TextUXPrimitive$/.test(node.__typename ?? '') && typeof node.text === 'string') return void texts.push(node.text);
+    // Z38: since December 9 Muse sends a fenced reply as a code element (GenAICodeUXPrimitive, its code in
+    // code_blocks[].content, each block whole) rather than as Markdown text holding the fence; the gateway
+    // read nothing from it ("Meta AI returned no content" on every tool request). Restore the fence.
+    if (/CodeUXPrimitive$/.test(node.__typename ?? '') && Array.isArray(node.code_blocks)) {
+      const code = node.code_blocks.map(block => typeof block?.content === 'string' ? block.content : '').join('\n');
+      return void texts.push(fence + (typeof node.language === 'string' ? node.language : '') + '\n' + code.replace(/\n$/, '') + '\n' + fence);
+    }
     for (const [key, value] of Object.entries(node)) if (key !== '__typename') visit(value);
   };
   visit(parsed?.sections);

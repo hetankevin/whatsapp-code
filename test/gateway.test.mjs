@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { prepare, parseReply, extractText } from '../src/protocol.mjs';
+import { prepare, parseReply, extractText, mayBeRewritten } from '../src/protocol.mjs';
 import { createGateway } from '../src/server.mjs';
 import { WhatsApp, SharedTransport, museActivity } from '../src/whatsapp.mjs';
 
@@ -947,4 +947,18 @@ test('Z36: a compaction request of many small steps drops the oldest turns to a 
  assert.match(r.prompt, /Their last tool calls:\\nBash: make -C \/tmp\/CompCert step\d+ /);
  assert.match(r.prompt, /Build CompCert in \/tmp\/CompCert/);
  assert.match(r.prompt, /step 299: compiled module ok/);
+});
+test('Z38: a Muse reply sent as a code element (GenAICodeUXPrimitive) is read, and its fence unwrapped', () => {
+  const data = sections => Buffer.from(JSON.stringify({response_id: 'r', sections})).toString('base64');
+  const code = (content, language = 'json') => ({view_model: {__typename: 'GenAISingleLayoutViewModel', primitive: {__typename: 'GenAICodeUXPrimitive', code_blocks: [{content, type: 'default'}], language}}});
+  const call = '{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls /tmp"}}]}';
+  const message = {richResponseMessage: {unifiedResponse: {data: data([code(call)])}}};
+  assert.equal(extractText(message, true), call);
+  assert.equal(extractText({protocolMessage: {editedMessage: message}}, true), call);
+  assert.equal(mayBeRewritten(message), false);
+  // Text and code together keep the code fenced, so a reply's prose and its call stay apart.
+  const mixed = {richResponseMessage: {unifiedResponse: {data: data([
+    {view_model: {__typename: 'GenAISingleLayoutViewModel', primitive: {__typename: 'GenAIMarkdownTextUXPrimitive', text: 'Listing the files.'}}},
+    code('def f():\n    return 1\n', 'python')])}}};
+  assert.equal(extractText(mixed, true), 'Listing the files.\n\n```python\ndef f():\n    return 1\n```');
 });

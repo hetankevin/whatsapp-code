@@ -145,7 +145,10 @@ def refresh():
         # Only while the agent's network was open: from SWE_ALLOWLIST on, SWE agents sit behind the allowlist and
         # an attempted lookup fails (the attempts seen since all failed, e.g. curl wrote nothing, pip hit the proxy).
         r['fetched_upstream'] = (r['bench'] != 'swe' or (r.get('started_at') or '') < SWE_ALLOWLIST) and fetched_upstream(r)
-        r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
+        r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or (
+            # Muse's code-element replies, unread by the gateway from December 9 until z38 (every request "no content").
+            final.startswith('API Error: 502 Meta AI returned no content') and r['arm'] == 'muse'
+            and '2026-12-09T07:33' <= (r.get('started_at') or '') < Z38_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
                                            r'WhatsApp Meta AI could not generate a response|Unsupported content type: image|WhatsApp unavailable)'
                                            r'|Connection dropped)', final))
         # Failed before Claude Code first called the model: harbor's agent-setup
@@ -188,6 +191,7 @@ SWE_LEAK_WINDOW = ('2026-12-04T04:56:00Z', SWE_ALLOWLIST)
 # refused with the gateway's own 413 ("Context is N characters"), which Claude Code reads as a size error it
 # cannot fix: compaction failed ("media_unstrippable") and the session ended "Prompt is too long". Those runs
 # are void (z32 raised the body limit but missed this cause); later ones count. Set when z33 goes live.
+Z38_LIVE = '2026-12-15T23:59:00Z'   # set when z38 (Muse code-element replies) goes live
 Z33_LIVE = '2026-12-02T18:23:02Z'  # deploy-z33.sh resumed the queues at 13:23:02 EST
 
 # Attempts that say nothing about the model: they stay in the results file but are not scored.
