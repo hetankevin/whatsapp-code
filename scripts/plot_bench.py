@@ -240,6 +240,9 @@ def ours(bench):
             r = {**r, 'arm': f"muse-{plan}-{'off' if r.get('caps') == 'none' else 'on'}" + ('-confirm' if r.get('confirm_end') else '')}
         if void(r):
             continue
+        # Terminal-Bench trials 2-5 (labels rep2..rep5, December 7 on) feed the 5-trial mean, never a first attempt.
+        if re.search(r'-rep[2-5][a-j]?$', r['job']):
+            continue
         first.setdefault((r['arm'], r['task']), r)
     for (arm, _), r in first.items():
         solved, total = result.get(arm, (0, 0))
