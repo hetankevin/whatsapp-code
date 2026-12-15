@@ -254,6 +254,7 @@ def main():
         print('running', job_name, 'quota wait', quota_wait, flush=True)
         if args.bench in ('swe', 'swepro'):
             ensure_egress_sidecar()
+        images_before = set(subprocess.run(['docker', 'images', '-q', '--no-trunc'], capture_output=True, text=True).stdout.split())
         busy = docker_turn()
         begin = time.time()  # after any wait for a prune between blocks
         timed_out = False
@@ -267,6 +268,11 @@ def main():
             remove_trial_containers(job_dir)
         finally:
             busy.unlink(missing_ok=True)
+            # Each task runs once: drop the images this run added (its pulled and built images), so they do not pile up
+            # in the VM (December 15). Docker refuses images a running container uses; harbor's own images are kept.
+            keep = set(subprocess.run(['docker', 'images', '-q', '--no-trunc', 'harbor-prebuilt'], capture_output=True, text=True).stdout.split())
+            for image in set(subprocess.run(['docker', 'images', '-q', '--no-trunc'], capture_output=True, text=True).stdout.split()) - images_before - keep:
+                subprocess.run(['docker', 'rmi', image], capture_output=True)
         outcome = read_result(job_dir) or {'reward': None, 'exception': 'HarnessHardTimeout' if timed_out else 'NoResult'}
         record = {'arm': args.arm, 'bench': args.bench, 'task': task, 'job': job_name,
                   'seconds': round(time.time() - begin, 1), 'gateway_src': gateway_src,

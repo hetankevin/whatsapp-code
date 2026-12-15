@@ -177,6 +177,12 @@ def refresh():
         # Only while the agent's network was open: from SWE_ALLOWLIST on, SWE agents sit behind the allowlist and
         # an attempted lookup fails (the attempts seen since all failed, e.g. curl wrote nothing, pip hit the proxy).
         r['fetched_upstream'] = (r['bench'] != 'swe' or (r.get('started_at') or '') < SWE_ALLOWLIST) and fetched_upstream(r)
+        # The verifier itself cannot run on this host: Rosetta lacks pidfd_open (Terminal-Bench 4.1 workers call it), or
+        # chroot dies ("Unable to open /proc/self/exe"). The task is excluded for every arm, like HOST_UNVERIFIABLE.
+        out = ''
+        for path in (EV / 'bench/jobs' / r['job']).glob('*/verifier/test-stdout.txt'):
+            out += path.read_text(errors='replace')[-4000:]
+        r['host_unverifiable'] = ('pidfd_open' in out and 'Function not implemented' in out) or 'rosetta error: Unable to open /proc/self/exe' in out
         r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or (
             # Muse's code-element replies, unread by the gateway from December 9 until z38 (every request "no content").
             final.startswith('API Error: 502 Meta AI returned no content') and r['arm'] == 'muse'
@@ -197,7 +203,11 @@ def refresh():
             r.get('exception') == 'NonZeroAgentExitCodeError' and 'exit 255' in (r.get('exception_message') or '')
             and not any('"type":"result"' in line for path in (EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt')
                         for line in open(path, errors='replace')))
-    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error', 'fetched_upstream') if k in r}) + '\n'
+    # a task the host cannot verify for one run cannot be verified for any (same container image and verifier)
+    unverifiable = {(r['bench'], r['task']) for r in rows if r.get('host_unverifiable')}
+    for r in rows:
+        r['host_unverifiable'] = (r['bench'], r['task']) in unverifiable
+    BENCH_RESULTS.write_text(''.join(json.dumps({k: r.get(k) for k in keep + ('setup_failed', 'gateway_error', 'fetched_upstream', 'host_unverifiable') if k in r}) + '\n'
                                      for r in rows))
     out = []
     for arm in ARMS:
@@ -236,7 +246,7 @@ HOST_UNVERIFIABLE = {'path-tracing', 'path-tracing-reverse'}
 
 
 def void(r):
-    if r.get('setup_failed') or r.get('gateway_error') or r['job'] in CONTAMINATED or r['task'] in HOST_UNVERIFIABLE:
+    if r.get('setup_failed') or r.get('gateway_error') or r['job'] in CONTAMINATED or r['task'] in HOST_UNVERIFIABLE or r.get('host_unverifiable'):
         return True
     if r['arm'].startswith('muse') and r['bench'] == 'swe' and SWE_LEAK_WINDOW[0] <= (r.get('started_at') or '') < SWE_LEAK_WINDOW[1]:
         return True   # never reached the model, the gateway ended it, or another session interfered
