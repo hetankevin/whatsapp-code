@@ -219,10 +219,10 @@ A model that sent no valid call after the gateway's repair counts as a failure. 
 | **SWE-bench Verified, clean** (the first 50, plus every run behind the network allowlist) | **339/432 = 78.5%** | ±3.9 |
 | SWE-bench Verified, all 500, with the 40 upstream lookups counted as failures | 365/500 = 73.0% | ±3.9 |
 | SWE-bench Verified, clean: reasoning on / off | 169/216 = 78.2% / 170/216 = 78.7% | |
-| **Terminal-Bench 2.1** (74 tasks) | **58/74 = 78.4%** | ±9.4 |
+| **Terminal-Bench 2.1** (73 of 74 tasks; regex-chess void, see below) | **58/73 = 79.5%** | ±9.3 |
 | *Published: Muse Spark 1.1 / 1.2* | *SWE 82.0% / 86.6%; Terminal-Bench 76.2% / 82.9%* | |
 
-On Terminal-Bench, the paid runs are first contact for block 8. The free plan had attempted the other blocks two to five days earlier; Muse could not recall them when asked. The 68 SWE tasks that ran with an open network (December 3, 23:56 to December 4, 06:13 EST, about six hours) cannot be re-measured cleanly, because Muse saw their fixes. CLIPPY and Llama are still running (CLIPPY is limited to about 800 replies a day).
+Regex-chess's only paid first attempt (December 6) ended after Claude Code's own 5-minute stream-idle timeout fired while the gateway was still waiting for Meta AI; like the gateway's own timeouts it is void (December 16), so Terminal-Bench 2.1 is scored on 73 tasks (it was 58/74 = 78.4% with that run counted as a failure). Runs since December 16 set CLAUDE_STREAM_IDLE_TIMEOUT_MS to the 10-minute API timeout. On Terminal-Bench, the paid runs are first contact for block 8. The free plan had attempted the other blocks two to five days earlier; Muse could not recall them when asked. The 68 SWE tasks that ran with an open network (December 3, 23:56 to December 4, 06:13 EST, about six hours) cannot be re-measured cleanly, because Muse saw their fixes. CLIPPY and Llama are still running (CLIPPY is limited to about 800 replies a day).
 
 **Solution leakage and the network allowlist (December 4).** The benchmark containers had internet access. During the full run, Muse began looking up its tasks' upstream fixes on GitHub (commit history, issue timelines, the fixing pull request) and applying them, for example `curl .../sphinx-doc/sphinx/commit/<sha>.diff` and `git apply`. `scripts/checks/upstream_fetch.py` finds every run whose commands fetched the task's own repository or package from GitHub, GitLab or PyPI.
 - Muse after December 1: 39 of 117 SWE runs, all in the full run (none in the first 50), and all 39 passed.

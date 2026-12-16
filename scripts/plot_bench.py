@@ -177,18 +177,30 @@ def refresh():
         # Only while the agent's network was open: from SWE_ALLOWLIST on, SWE agents sit behind the allowlist and
         # an attempted lookup fails (the attempts seen since all failed, e.g. curl wrote nothing, pip hit the proxy).
         r['fetched_upstream'] = (r['bench'] != 'swe' or (r.get('started_at') or '') < SWE_ALLOWLIST) and fetched_upstream(r)
+        # results files keep only the first 300 characters of an exception; docker's errors come at the end
+        if r.get('exception'):
+            for path in (EV / 'bench/jobs' / r['job']).glob('*/result.json'):
+                try:
+                    full = (json.loads(path.read_text()).get('exception_info') or {}).get('exception_message') or ''
+                except ValueError:
+                    continue
+                r['exception_message'] = (r.get('exception_message') or '') + ' ' + full[-2000:]
         # The verifier itself cannot run on this host: Rosetta lacks pidfd_open (Terminal-Bench 4.1 workers call it), or
         # chroot dies ("Unable to open /proc/self/exe"). The task is excluded for every arm, like HOST_UNVERIFIABLE.
         out = ''
         for path in (EV / 'bench/jobs' / r['job']).glob('*/verifier/test-stdout.txt'):
             out += path.read_text(errors='replace')[-4000:]
-        r['host_unverifiable'] = ('pidfd_open' in out and 'Function not implemented' in out) or 'rosetta error: Unable to open /proc/self/exe' in out
+        r['host_unverifiable'] = (('pidfd_open' in out and 'Function not implemented' in out) or 'rosetta error: Unable to open /proc/self/exe' in out
+                                  or 'Cannot restrict persistent IPC' in out)   # distributed-dedup's sample sandbox
         r['gateway_error'] = (final == 'Prompt is too long' and (r.get('started_at') or '') < Z33_LIVE) or (
             # Muse's code-element replies, unread by the gateway from December 9 until z38 (every request "no content").
             final.startswith('API Error: 502 Meta AI returned no content') and r['arm'] == 'muse'
             and '2026-12-09T07:33' <= (r.get('started_at') or '') < Z38_LIVE) or bool(re.match(r'API Error: (\d+ (Meta AI response timed out|context deadline exceeded|'
                                            r'WhatsApp Meta AI could not generate a response|Unsupported content type: image|WhatsApp unavailable)'
-                                           r'|Connection dropped)', final))
+                                           r'|Connection dropped)', final)) or (
+            # Claude Code's own 5-minute stream-idle timeout fired while the gateway was still waiting for Meta AI
+            # (December 16; CLAUDE_STREAM_IDLE_TIMEOUT_MS is now set to the API timeout).
+            final.startswith('Request timed out. No data arrived'))
         # Failed before Claude Code first called the model: harbor's agent-setup
         # timeout, or the apt install of the old setup exiting non-zero.
         r['setup_failed'] = r.get('exception') == 'AgentSetupTimeoutError' or (
@@ -198,6 +210,9 @@ def refresh():
             bool(r.get('exception')) and not list((EV / 'bench/jobs' / r['job']).glob('*/agent/claude-code.txt'))) or (
             # Docker itself went away mid-task (the evals VM's daemon died, December 5 13:52).
             'Cannot connect to the Docker daemon' in (r.get('exception_message') or '')) or (
+            # A container (agent or verifier) asked for more CPUs than the evals VM has, so it never started
+            # (payments-pipeline-fix's verifier, December 16; run_bench now caps both).
+            'range of CPUs is from' in (r.get('exception_message') or '')) or (
             # The agent process was cut off from outside (docker exec lost: exit 255, no final result), as when the
             # evals VM wedged on December 8 13:44. Claude Code's own failures exit 1 with a result line.
             r.get('exception') == 'NonZeroAgentExitCodeError' and 'exit 255' in (r.get('exception_message') or '')

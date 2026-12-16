@@ -44,6 +44,9 @@ AGENT_ENV = {
     # Z26: Muse's agent can work for minutes before answering; the gateway holds
     # its request open while the agent reports it is working.
     'API_TIMEOUT_MS': '600000',
+    # Claude Code also ends a request after 5 min without stream data, and the gateway's pings do not count:
+    # two TB 4.1 runs ended so on December 16 while Muse was still answering. Match API_TIMEOUT_MS.
+    'CLAUDE_STREAM_IDLE_TIMEOUT_MS': '600000',
     'CLAUDE_CODE_MAX_RETRIES': '0',
     'CLAUDE_CODE_GATEWAY_HINT_HEADERS': '1',
     'DISABLE_AUTOUPDATER': '1',
@@ -142,7 +145,10 @@ VM_CPUS = 6   # colima profile evals
 def task_cpus(args, task):
     import tomllib
     try:
-        return float((tomllib.loads((TASK_DIRS[args.bench] / task / 'task.toml').read_text()).get('environment') or {}).get('cpus') or 1)
+        spec = tomllib.loads((TASK_DIRS[args.bench] / task / 'task.toml').read_text())
+        # the verifier can run in its own container with its own request (payments-pipeline-fix: agent 4, verifier 8)
+        verifier = ((spec.get('verifier') or {}).get('environment') or {})
+        return max(float((spec.get('environment') or {}).get('cpus') or 1), float(verifier.get('cpus') or 1))
     except (OSError, ValueError):
         return None
 
