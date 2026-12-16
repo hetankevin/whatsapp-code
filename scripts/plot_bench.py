@@ -242,7 +242,12 @@ CONTAMINATED = {'clippy-swe-django__django-13809'}  # Kevin's session wrote into
 # check runs the program under chroot, which dies there ("rosetta error: Unable to open /proc/self/exe"), so no
 # agent can pass. MUSE's outputs were byte-identical to the targets (md5). The published results ran on x86 Linux.
 # Excluded for every arm (audit, December 2).
-HOST_UNVERIFIABLE = {'path-tracing', 'path-tracing-reverse'}
+HOST_UNVERIFIABLE = {'path-tracing', 'path-tracing-reverse',
+                     # Terminal-Bench 4.1 (December 16): the verifier calls os.pidfd_open, which Rosetta does not implement,
+                     # and the task image is amd64-only. cumulative-layout-shift, live-database-cutover and
+                     # vf2-speedup-networkx failed exactly so (host_unverifiable below); these three share it and are
+                     # left out up front (live-database-cutover had spent 4.4 h before its verifier failed).
+                     'nextjs-performance', 'vba-userform-port', 'wal-recovery-ordering'}
 
 
 def void(r):
