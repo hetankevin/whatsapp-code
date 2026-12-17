@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { prepare, parseReply, extractText, mayBeRewritten } from '../src/protocol.mjs';
 import { createGateway } from '../src/server.mjs';
-import { WhatsApp, SharedTransport, museActivity } from '../src/whatsapp.mjs';
+import { WhatsApp, SharedTransport, museActivity, museMaxWaitFrom } from '../src/whatsapp.mjs';
 
 const body = () => ({model:'meta-ai-whatsapp',max_tokens:1024,messages:[{role:'user',content:'Read example.txt'}],tools:[{name:'Read',description:'Read a file',input_schema:{type:'object',properties:{file_path:{type:'string'}},required:['file_path'],additionalProperties:false}}]});
 const reply = (r,content) => JSON.stringify({request_id:r.requestId,content});
@@ -612,6 +612,12 @@ test('Z30: one transport serves Muse beside Meta AI; replies route by bot and se
   assert.equal(other.ready, false);
   assert.match(other.status, /does not serve/);
   assert.equal(muse.ready, true);
+});
+test('Muse: WA_MUSE_MAX_WAIT_MS sets how long a working agent may hold a request', () => {
+  assert.equal(museMaxWaitFrom({}), 540000);
+  assert.equal(museMaxWaitFrom({WA_MUSE_MAX_WAIT_MS: '1500000'}), 1500000);
+  assert.equal(museMaxWaitFrom({WA_MUSE_MAX_WAIT_MS: 'soon'}), 540000);
+  assert.equal(museMaxWaitFrom({WA_MUSE_MAX_WAIT_MS: '0'}), 540000);
 });
 test('Muse: a working agent keeps the request open, and files claimed from its sandbox are asked for', async () => {
   const status = code => ({protocolMessage: {type: 'AI_METADATA_OPERATION', aiMetadataOperation: {hatchMetadataSync: {data:

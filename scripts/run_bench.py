@@ -43,10 +43,11 @@ AGENT_ENV = {
     'CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING': '1',
     # Z26: Muse's agent can work for minutes before answering; the gateway holds
     # its request open while the agent reports it is working.
-    'API_TIMEOUT_MS': '600000',
-    # Claude Code also ends a request after 5 min without stream data, and the gateway's pings do not count:
-    # two TB 4.1 runs ended so on December 16 while Muse was still answering. Match API_TIMEOUT_MS.
-    'CLAUDE_STREAM_IDLE_TIMEOUT_MS': '600000',
+    # z39 (December 16): the benchmark gateway holds a working Muse request up to 25 min (WA_MUSE_MAX_WAIT_MS), so
+    # Claude Code waits 30 min. It also ends a request after 5 min without stream data unless told otherwise (the
+    # gateway's pings do not count; two TB 4.1 runs ended so while Muse was still answering).
+    'API_TIMEOUT_MS': '1800000',
+    'CLAUDE_STREAM_IDLE_TIMEOUT_MS': '1800000',
     'CLAUDE_CODE_MAX_RETRIES': '0',
     'CLAUDE_CODE_GATEWAY_HINT_HEADERS': '1',
     'DISABLE_AUTOUPDATER': '1',

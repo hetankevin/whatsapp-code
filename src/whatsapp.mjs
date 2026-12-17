@@ -127,9 +127,19 @@ export class SharedTransport {
   }
 }
 
+// Z39: how long a Muse request may stay open while its agent reports it is working (from the send).
+// The default is 9 minutes; WA_MUSE_MAX_WAIT_MS sets another (December 16: on two Terminal-Bench 4.1
+// tasks Muse worked in its own sandbox for longer on every attempt, and each ended in a 504).
+export function museMaxWaitFrom(env) {
+  const ms = Number(env.WA_MUSE_MAX_WAIT_MS);
+  return Number.isFinite(ms) && ms > 0 ? ms : 540000;
+}
+
 export class WhatsApp {
   constructor({root, stateDir, timeout = 120000, quietAfter = 60000, cooldown = 20 * 60000,
-    maxCooldown = 4 * 3600000, fallback = process.env.WA_FALLBACK !== '0', transport, target, caps, replyLog}) {
+    maxCooldown = 4 * 3600000, fallback = process.env.WA_FALLBACK !== '0', transport, target, caps, replyLog,
+    museMaxWait = museMaxWaitFrom(process.env)}) {
+    this.museMaxWait = museMaxWait;
     // Meta AI's CLIPPY backend (the default) can stop answering an account
     // for a while after heavy use: under an hour after a burst, several hours
     // after a heavy day. When a prompt gets no bot event at all for
