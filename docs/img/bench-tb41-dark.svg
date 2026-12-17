@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="706" viewBox="0 0 1120 706" role="img" aria-label="Terminal-Bench 4.1: Score">
 <title>Terminal-Bench 4.1: Score</title>
-<desc>Claude Opus 5.5 (max, Claude Code): 65.8%; Claude Fable 5.2 (max, Claude Code): 65.8%; Gemini 4 Carbon (high, Antigravity CLI): 64.5%; Claude Sonnet 5.5 (max, Claude Code): 63.9%; GPT-6.2 Astra (max, Codex): 62.1%; Muse Wonder Full (Muse Code, Artificial Analysis): 59.6%; Muse Wonder (Muse Code): 47.0%; Muse Ember (Muse Code): 30.6%; Muse Spark 1.3 (Muse Code): 14.8%; Muse Wonder (via WhatsApp, paid, 6/46): 13.0%</desc>
+<desc>Claude Opus 5.5 (max, Claude Code): 65.8%; Claude Fable 5.2 (max, Claude Code): 65.8%; Gemini 4 Carbon (high, Antigravity CLI): 64.5%; Claude Sonnet 5.5 (max, Claude Code): 63.9%; GPT-6.2 Astra (max, Codex): 62.1%; Muse Wonder Full (Muse Code, Artificial Analysis): 59.6%; Muse Wonder (Muse Code): 47.0%; Muse Ember (Muse Code): 30.6%; Muse Spark 1.3 (Muse Code): 14.8%; Muse Wonder (via WhatsApp, paid, 6/47): 12.8%</desc>
 <rect width="1120" height="706" rx="16" fill="#151514"/>
 <text x="32" y="62" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif" font-size="34" fill="#f2f1ec">Terminal-Bench 4.1: Score</text>
 <g font-family="Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
@@ -46,10 +46,10 @@
 <use href="#logo-meta" x="941.3" y="404" width="22" height="22"/>
 <text transform="translate(957.3,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan>Muse Spark 1.3</tspan><tspan font-size="12" fill="#9a998f">  (Muse Code)</tspan></text>
 <rect x="1001.2" y="94" width="93.8" height="336" rx="8" fill="#25d366" fill-opacity="0.14"/>
-<path d="M1025.1,392 V360.6 Q1025.1,357.6 1028.1,357.6 H1068.1 Q1071.1,357.6 1071.1,360.6 V392 Z" fill="#25d366"/>
-<text x="1048.1" y="348.6" text-anchor="middle" font-size="14" font-weight="700" fill="#e4e3dc">13.0%</text>
+<path d="M1025.1,392 V361.3 Q1025.1,358.3 1028.1,358.3 H1068.1 Q1071.1,358.3 1071.1,361.3 V392 Z" fill="#25d366"/>
+<text x="1048.1" y="349.3" text-anchor="middle" font-size="14" font-weight="700" fill="#e4e3dc">12.8%</text>
 <use href="#logo-whatsapp" x="1037.1" y="404" width="22" height="22"/>
-<text transform="translate(1053.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Muse Wonder</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, paid, 6/46</tspan></text>
+<text transform="translate(1053.1,438) rotate(-45)" text-anchor="end" font-size="13.5" fill="#e4e3dc"><tspan font-weight="700">Muse Wonder</tspan><tspan font-size="12" fill="#9a998f">  via WhatsApp, paid, 6/47</tspan></text>
 <line x1="130" y1="392" x2="1096" y2="392" stroke="#3a3a36"/>
 <use href="#logo-whatsapp" x="704" y="38" width="22" height="22"/><text x="1096" y="55" text-anchor="end" font-size="15" fill="#e4e3dc">This work: Meta AI in WhatsApp, driving Claude Code</text>
 </g>
