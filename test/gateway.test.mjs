@@ -643,13 +643,34 @@ test('Muse: a working agent keeps the request open, and files claimed from its s
   await wait(150);
   assert.match(p.rejected?.message ?? '', /timed out/, 'times out at museMaxWait from the send');
   clearTimeout(p.timer);
-  // An agent that goes idle without answering gets the normal wait again.
+  // Z40: an agent that worked and goes idle without answering is asked once for its answer (after a
+  // short grace); if it goes idle again without answering, the normal wait applies.
+  const sent = [];
+  w.child = {stdin: {write: line => sent.push(JSON.parse(line))}};
+  w.museIdleGrace = 30;
+  w.museMaxWait = 2000;
+  w.timeout = 150;
+  w.ready = true;
   p = open();
+  p.id = 'first';
   await signal('s1', 'working');
   await wait(20);
   await signal('s2', 'online');
-  await wait(120);
-  assert.match(p.rejected?.message ?? '', /timed out/, 'idle with no answer: the normal timeout');
+  await wait(60);
+  assert.equal(p.rejected, null, 'idle after working: not a timeout');
+  assert.equal(p.repairCount, 1, 'one repair requested');
+  assert.match(sent.at(-1)?.text ?? JSON.stringify(sent.at(-1)), /stopped working without sending a reply/);
+  await signal('s3', 'working');
+  await wait(20);
+  await signal('s4', 'online');
+  await wait(200);
+  assert.match(p.rejected?.message ?? '', /timed out/, 'idle again: the normal timeout');
+  clearTimeout(p.timer);
+  // An agent that goes idle without having worked on this prompt gets the normal wait, as before.
+  p = open();
+  await signal('s5', 'online');
+  await wait(200);
+  assert.match(p.rejected?.message ?? '', /timed out/, 'idle with no work: the normal timeout');
   clearTimeout(p.timer);
 
   // A final answer claiming a file no tool in the session wrote.

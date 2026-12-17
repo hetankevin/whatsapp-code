@@ -280,11 +280,28 @@ export class WhatsApp {
       const activity = this.bot === MUSE ? museActivity(e.message) : undefined;
       const idle = activity === 'online' && !p?.museLast;
       if (p && p.sentAt && (['working', 'responding'].includes(activity) || idle)) {
+        if (activity === 'working') p.museWorked = p.id;
         const left = p.sentAt + (this.museMaxWait ?? 540000) - Date.now();
         if (left > 0) {
           clearTimeout(p.timer);
-          p.timer = setTimeout(() => p.reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)),
-            idle ? Math.min(this.timeout ?? 120000, left) : left);
+          // Z40: the agent worked, then went idle without replying (December 16-17: on two Terminal-Bench
+          // 4.1 tasks it worked in its own sandbox for 8-10 minutes and stopped with no answer on every
+          // attempt, 22 timeouts). After a short grace for a late reply, ask once for the answer instead of
+          // waiting out the timeout.
+          if (idle && p.museWorked === p.id && p.request.validators?.size && (p.repairCount ?? 0) < 1) {
+            p.timer = setTimeout(() => {
+              if (this.pending !== p || p.messageIds.size || p.museLast) return;
+              const error = new GatewayError('You stopped working without sending a reply, so nothing reached this project; work done in your own environment does not reach it either. Answer the current request now in its response format (for example, with the next tool call).', 502);
+              error.repairable = true;
+              p.lastError = error;
+              this.repairOrReject(p);
+              // no answer to this either is a timeout again (void in the evals), not this message
+              if (this.pending === p) p.lastError = undefined;
+            }, Math.min(this.museIdleGrace ?? 30000, left));
+          } else {
+            p.timer = setTimeout(() => p.reject(p.lastError ?? new GatewayError('Meta AI response timed out. The WhatsApp prompt may have been sent; it was not retried.', 504)),
+              idle ? Math.min(this.timeout ?? 120000, left) : left);
+          }
         }
       }
       // Z22: Muse's agent is idle again after its reply: that reply is final.
